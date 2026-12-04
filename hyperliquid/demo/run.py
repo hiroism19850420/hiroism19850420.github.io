@@ -6,12 +6,13 @@
  2. 画面（index.html）と同じ方法で上位10人を選び、平均ポートフォリオを作り直す（リバランス）
  3. 結果を state.json に追記する
 
+- 平均の作り方：一人ひとりを1倍にそろえて（その人の建玉総額で割る）、10人で平均。各人10%ずつ。建玉がない人は現金
 - 2本の成績をつける
-  「1倍」：平均ポートフォリオの1倍換算の比率（絶対値の合計＝100%）で持つ
-  「同じ大きさ」：口座比そのまま（上位10人の平均と同じレバレッジ）で持つ
+  「1倍」：その配分をレバレッジ1倍で持つ（現金を含めて合計100%）
+  「同じ大きさ」：同じ配分を10人の実質レバレッジの平均で持つ
 - 手数料は売買した額 × 0.045%（テイカーの基本料率）。スリッページは入れない
 - 価格は仲値（allMids）。ファンディングは1時間ごとの率の合計 × 建玉
-- 銘柄は建玉の大きい順に10個まで（1倍換算はその10銘柄で100%に割り直す）
+- 銘柄は建玉の大きい順に10個まで（外した分は残した銘柄に割り振る。現金の割合は変えない）
 - 最初の組み立てを含めて組み替えは最大30回。31回目の実行で最終評価して終了
 
 使い方: python3 run.py [--dry]   （--dry は保存しない）
@@ -265,21 +266,26 @@ def pick_top(now):
 
 
 def portfolio(ppl):
-    """口座比 E（その人の口座価値に対する建玉、人数で平均）と、1倍換算 w（|w| の合計＝1）"""
-    E = {}
-    for _, r, d in ppl:
-        for p in d['pos']:
-            E[p['c']] = E.get(p['c'], 0) + (1 if p['s'] > 0 else -1) * p['v'] / r['av']
+    """各人を1倍にそろえて（建玉÷その人の建玉総額）人数で平均する。建玉がない人は現金として数える。
+    建玉の大きい順に maxCoins 銘柄を残し、外した分は残した銘柄に割り振る（現金の割合は変えない）。
+    戻り値: E（平均レバで持つ比率）, w（1倍の比率。|w|の合計＝1−現金）, G（Eの合計）, lev（平均レバ）"""
     N = max(len(ppl), 1)
-    E = {c: v / N for c, v in E.items() if v}
-    G = sum(abs(v) for v in E.values())
-    # 建玉の大きい順に maxCoins 銘柄まで。全体の大きさ G はそのままで割り直す
-    top = sorted(E.items(), key=lambda kv: -abs(kv[1]))[:CFG['maxCoins']]
+    A, gl = {}, 0.0
+    for _, r, d in ppl:
+        gl += d['gross'] / r['av']
+        if d['gross'] <= 0:
+            continue
+        for p in d['pos']:
+            A[p['c']] = A.get(p['c'], 0) + (1 if p['s'] > 0 else -1) * p['v'] / d['gross'] / N
+    A = {c: v for c, v in A.items() if v}
+    Ga = sum(abs(v) for v in A.values())
+    top = sorted(A.items(), key=lambda kv: -abs(kv[1]))[:CFG['maxCoins']]
     Gt = sum(abs(v) for _, v in top)
-    w = {c: v / Gt for c, v in top} if Gt > 0 else {}
-    E = {c: x * G for c, x in w.items()}
-    lev = sum(d['gross'] / r['av'] for _, r, d in ppl) / N
-    return E, w, G, lev
+    k = Ga / Gt if Gt > 0 else 0
+    w = {c: v * k for c, v in top}
+    lev = gl / N
+    E = {c: x * lev for c, x in w.items()}
+    return E, w, sum(abs(x) for x in E.values()), lev
 
 
 # ---------- 価格とファンディング ----------
