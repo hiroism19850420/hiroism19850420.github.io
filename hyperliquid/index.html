@@ -1,0 +1,700 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0f14">
+<meta name="robots" content="noindex">
+<title>HL トレーダー分析</title>
+<style>
+:root{color-scheme:dark;--bg:#0b0f14;--pn:#121922;--pn2:#18212c;--ln:#243140;--ink:#e6edf3;--mu:#8b98a5;--ac:#b8f5d0;--up:#7ee2a8;--dn:#ff7b6b;--wa:#f2c46d}
+*{box-sizing:border-box;min-width:0}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif;overflow-x:clip;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+body.lock{overflow:hidden}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+.wrap{max-width:980px;margin:0 auto;padding:0 12px}
+header{position:sticky;top:0;z-index:5;background:rgba(11,15,20,.94);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-bottom:1px solid var(--ln)}
+.hd{display:flex;align-items:center;gap:8px;padding:10px 0 6px}
+h1{font-size:19px;margin:0;flex:1;letter-spacing:.02em}
+h1 b{color:var(--ac)}
+.btn{min-height:40px;padding:0 14px;border-radius:10px;border:1px solid var(--ln);background:var(--pn2)}
+.btn.pri{background:var(--ac);color:#062014;border-color:var(--ac);font-weight:700}
+.btn:disabled{opacity:.5}
+.btn:focus-visible,.card:focus-visible,.tab:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+#st{font-size:12px;color:var(--mu);padding-bottom:4px}
+#net{font-size:11px;color:var(--mu)}
+.pg{height:4px;background:var(--pn2);border-radius:2px;overflow:hidden;margin:4px 0 6px}
+.pg>i{display:block;height:100%;width:0;background:var(--ac);transition:width .2s}
+.pg.ind>i{width:30%;animation:ind 1.2s infinite linear}
+@keyframes ind{from{margin-left:-30%}to{margin-left:100%}}
+@media (prefers-reduced-motion:reduce){.pg>i{transition:none}.pg.ind>i{animation:none;width:100%;opacity:.5}}
+.tabs{display:flex;gap:4px;padding-bottom:8px}
+.tab{flex:1 1 auto;padding:0 10px;white-space:nowrap;min-height:40px;border:1px solid var(--ln);background:transparent;border-radius:10px;color:var(--mu);font-size:14px}
+.tab.on{background:var(--pn2);color:var(--ink);border-color:var(--ac)}
+.err{margin:10px 0;padding:10px 12px;border:1px solid var(--dn);background:rgba(255,123,107,.08);border-radius:10px;font-size:13px;white-space:pre-wrap}
+.err b{color:var(--dn)}
+.sum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:10px 0}
+.sum div{background:var(--pn);border:1px solid var(--ln);border-radius:10px;padding:8px}
+.sum small{display:block;color:var(--mu);font-size:11px}
+.sum b{font-size:17px;font-variant-numeric:tabular-nums}
+.card{display:block;width:100%;text-align:left;background:var(--pn);border:1px solid var(--ln);border-radius:12px;padding:10px 12px;margin:0 0 8px}
+.c1{display:flex;align-items:center;gap:8px}
+.rk{color:var(--mu);font-size:12px;width:2.2em}
+.ad{font-family:ui-monospace,Menlo,monospace;font-size:14px}
+.nm{color:var(--ac);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.c1 .sp{flex:1}
+.sc{font-size:20px;font-weight:700;color:var(--ac);font-variant-numeric:tabular-nums}
+.sc small{font-size:11px;color:var(--mu);font-weight:400;margin-right:2px}
+.mt{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 10px;margin-top:6px}
+.mt div{font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mt small{display:block;font-size:11px;color:var(--mu)}
+.tags{margin-top:6px;display:flex;flex-wrap:wrap;gap:4px}
+.tag{font-size:11px;padding:2px 7px;border-radius:20px;border:1px solid var(--ln);color:var(--mu)}
+.tag.ok{border-color:var(--ac);color:var(--ac)}
+.tag.wa{border-color:var(--wa);color:var(--wa)}
+.tag.dn{border-color:var(--dn);color:var(--dn)}
+.up{color:var(--up)}.dn{color:var(--dn)}.mu{color:var(--mu)}.wa{color:var(--wa)}
+details.ex{background:var(--pn);border:1px solid var(--ln);border-radius:10px;margin:0 0 6px}
+details.ex summary{padding:10px 12px;min-height:44px;display:flex;gap:8px;align-items:center;cursor:pointer;list-style:none}
+details.ex summary::-webkit-details-marker{display:none}
+details.ex summary::before{content:"▸";color:var(--mu)}
+details.ex[open] summary::before{content:"▾"}
+details.ex summary span{flex:1}
+.xr{display:flex;gap:8px;width:100%;text-align:left;border:0;border-top:1px solid var(--ln);background:transparent;padding:8px 12px;font-size:12px;min-height:40px;align-items:center}
+.xr .ad{font-size:12px;width:8.5em;flex:none}
+.xr span:last-child{flex:1;color:var(--mu);text-align:right}
+h2{font-size:16px;margin:18px 0 8px}
+h3{font-size:14px;margin:16px 0 6px;color:var(--ac)}
+.note{font-size:12px;color:var(--mu)}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+table{border-collapse:collapse;width:100%;font-size:12.5px;font-variant-numeric:tabular-nums}
+th,td{padding:6px 6px;border-bottom:1px solid var(--ln);white-space:nowrap;text-align:right}
+th{color:var(--mu);font-weight:400;font-size:11px}
+th:first-child,td:first-child{text-align:left}
+td.l{text-align:left}
+td.wr{white-space:normal;font-size:12px}
+.bar{position:relative;height:14px;background:var(--pn2);border-radius:3px;min-width:90px}
+.bar i{position:absolute;top:0;bottom:0;border-radius:3px}
+.bar .mid{position:absolute;left:50%;top:-2px;bottom:-2px;width:1px;background:var(--mu)}
+.sbar{height:6px;background:var(--pn2);border-radius:3px;overflow:hidden;margin-top:3px}
+.sbar i{display:block;height:100%;background:var(--ac)}
+.kv{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.kv>div{background:var(--pn);border:1px solid var(--ln);border-radius:10px;padding:8px}
+.kv small{display:block;font-size:11px;color:var(--mu)}
+.kv b{font-variant-numeric:tabular-nums}
+.al{background:none;border:0;padding:0;color:var(--ac);font-family:ui-monospace,Menlo,monospace;font-size:inherit;text-decoration:underline;text-underline-offset:2px}
+a{color:var(--ac)}
+.form{display:grid;gap:10px}
+.fld{background:var(--pn);border:1px solid var(--ln);border-radius:10px;padding:10px 12px}
+.fld label{display:block;font-size:14px}
+.fld small{display:block;color:var(--mu);font-size:12px;margin-top:2px}
+.fld input[type=number],.fld input[type=text]{width:100%;margin-top:6px;font-size:16px;padding:8px 10px;border-radius:8px;border:1px solid var(--ln);background:var(--bg)}
+.fld input[type=checkbox]{width:22px;height:22px;vertical-align:middle;margin-right:8px;accent-color:var(--ac)}
+#dv{position:fixed;inset:0;z-index:20;background:var(--bg);overflow-y:auto;-webkit-overflow-scrolling:touch;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+#dv[hidden]{display:none}
+.dh{position:sticky;top:0;z-index:2;background:rgba(11,15,20,.95);border-bottom:1px solid var(--ln);padding:8px 0}
+.dh .wrap{display:flex;gap:8px;align-items:center}
+.dh .ad{flex:1;font-size:13px;overflow:hidden;text-overflow:ellipsis}
+.links{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;margin:8px 0}
+.ld{color:var(--mu);font-size:13px;padding:10px 0}
+footer{margin:24px 0 40px;padding-top:12px;border-top:1px solid var(--ln);font-size:12px;color:var(--mu)}
+footer p{margin:4px 0}
+.more{width:100%;margin:4px 0 12px}
+@media (max-width:699px){.hide-sm{display:none}}
+@media (min-width:700px){.mt{grid-template-columns:repeat(6,minmax(0,1fr))}.kv{grid-template-columns:repeat(4,minmax(0,1fr))}.sum{grid-template-columns:repeat(4,minmax(0,1fr))}}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div class="hd">
+      <h1><b>HL</b> トレーダー分析</h1>
+      <button class="btn pri" id="reload" type="button">最新を取得</button>
+    </div>
+    <div id="st">準備中…</div>
+    <div class="pg" id="pg"><i></i></div>
+    <div id="net"></div>
+    <nav class="tabs">
+      <button class="tab on" type="button" data-v="list">一覧</button>
+      <button class="tab" type="button" data-v="port">平均ポートフォリオ</button>
+      <button class="tab" type="button" data-v="set">設定</button>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <div id="err"></div>
+  <section id="v-list"><p class="ld">データを読み込んでいます…（約40MB。Wi-Fi推奨）</p></section>
+  <section id="v-port" hidden></section>
+  <section id="v-set" hidden></section>
+  <footer>
+    <p>過去の成績は将来を保証しません。</p>
+    <p>サブアカウントや別ウォレット・他の取引所の資金は見えません。</p>
+    <p>データ：Hyperliquid 公開API（読み取りのみ）。注文機能はありません。</p>
+  </footer>
+</main>
+
+<div id="dv" hidden></div>
+
+<script>
+{
+'use strict';
+const LB_URL='https://stats-data.hyperliquid.xyz/Mainnet/leaderboard';
+const INFO_URL='https://api.hyperliquid.xyz/info';
+const EXPL_URL='https://rpc.hyperliquid.xyz/explorer';
+// 外部でヘッジしていた既知のアドレス（片側だけ真似すると別の勝負になる）
+const KNOWN={'0xb83de012dba672c76a7dbbbf3e459cb59d7d6e36':'Abraxas Capital','0x5b5d51203a0f9079f8aeb098a6523a13f298c060':'Abraxas Capital'};
+const DAY=864e5, DEEP_TTL=30*60e3, LIST_STEP=50;
+const DEF={minAV:50000,maxTurn:100,minTurn:1,noTrade:10,allPos:true,minTrades:30,deepN:20,topN:10,shortR:0.7,fundR:0.3,flowR:1,budget:800,proxy:''};
+const FIELDS=[
+ ['minAV','口座価値の下限（USD）','これ未満は「口座が空」。利益を引き出し済みの人を外す',1000],
+ ['maxTurn','30日回転率の上限（倍）','30日取引量÷口座価値がこれより大きいと「業者タイプ」',1],
+ ['minTurn','30日回転率の下限（倍）','これより小さいと「一発屋」',0.1],
+ ['noTrade','全期間の 取引量÷利益 の下限（倍）','これより小さいと「取引していない（値上がり益）」',1],
+ ['allPos','7日・30日・全期間のROIがすべてプラスの人だけ残す','オフにすると、マイナスがある人はスコア半分で残す','','bool'],
+ ['minTrades','30日の取引回数の下限（注文の数）','個別確認で数える。2000件以上は上限表示',1],
+ ['deepN','個別に確認する人数','上位から順に確認。1人あたり約5〜15秒',1],
+ ['topN','平均ポートフォリオに使う人数','確認済みの上位から',1],
+ ['shortR','市場中立：ショート比率の基準','建玉のうちショートの割合がこれ以上',0.05],
+ ['fundR','市場中立：ファンディング比率の基準','受け取ったファンディング÷全期間利益がこれ以上',0.05],
+ ['flowR','市場中立：入出金の多さの基準','30日のブリッジ入出金の合計÷口座価値がこれ以上',0.1],
+ ['budget','API重みの上限（1分あたり）','公式の上限はIP単位で1200。ほかのアプリの分を残すため少なめに',50],
+ ['proxy','プロキシURL（ふつうは空）','CORSで失敗するときだけ。例：https://xxxx.workers.dev/?url=','','text']
+];
+const $=s=>document.querySelector(s);
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const num=x=>{const n=+x;return Number.isFinite(n)?n:0};
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const short=a=>a?String(a).slice(0,6)+'…'+String(a).slice(-4):'';
+const cls=x=>x>0?'up':x<0?'dn':'';
+const isAddr=a=>/^0x[0-9a-f]{40}$/.test(String(a||'').toLowerCase());
+function fUsd(x,sign){if(x==null||!Number.isFinite(x))return '–';const a=Math.abs(x);let s;
+ if(a>=1e9)s=(a/1e9).toFixed(2)+'B';else if(a>=1e6)s=(a/1e6).toFixed(2)+'M';else if(a>=1e4)s=(a/1e3).toFixed(1)+'K';else s=a.toLocaleString('en-US',{maximumFractionDigits:a<10?2:0});
+ return (x<0?'−':(sign&&x>0?'+':''))+'$'+s}
+function fPct(x,sign=true){if(x==null||!Number.isFinite(x))return '–';const v=x*100,a=Math.abs(v);return (v<0?'−':(sign&&v>0?'+':''))+a.toFixed(a>=100?0:1)+'%'}
+function fX(x){if(x==null||!Number.isFinite(x))return '–';return (x>=100?x.toFixed(0):x>=10?x.toFixed(1):x.toFixed(2))+'倍'}
+function fN(x,d=0){return Number.isFinite(x)?x.toLocaleString('en-US',{maximumFractionDigits:d}):'–'}
+function fPx(x){return x?Number(x).toLocaleString('en-US',{maximumSignificantDigits:6}):'–'}
+function fT(ms){if(!ms)return '–';const d=new Date(ms),p=n=>String(n).padStart(2,'0');return (d.getFullYear()!==new Date().getFullYear()?d.getFullYear()+'/':'')+`${d.getMonth()+1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`}
+function fD(ms){if(!ms)return '–';const d=new Date(ms);return `${d.getFullYear()}/${d.getMonth()+1}/${d.getDate()}`}
+function ago(ms){const m=Math.round((Date.now()-ms)/60e3);return m<1?'今':m<60?m+'分前':Math.round(m/60)+'時間前'}
+
+/* ---------- 保存（localStorage は使えないこともあるので必ず try/catch） ---------- */
+const PFX='hlta:';
+const store={
+ get(k,d){try{const v=localStorage.getItem(PFX+k);return v==null?d:JSON.parse(v)}catch(e){return d}},
+ set(k,v){try{localStorage.setItem(PFX+k,JSON.stringify(v));return true}catch(e){return false}},
+ del(k){try{localStorage.removeItem(PFX+k)}catch(e){}}
+};
+let S=Object.assign({},DEF,store.get('set',{}));
+
+/* ---------- エラー表示（原因と回避策） ---------- */
+function explain(e){
+ const m=(e&&e.message)||String(e);
+ if(e&&e.status===429)return 'レート制限に達しました（HTTP 429）。少し待つと自動で再開します。設定の「API重みの上限」を下げると起きにくくなります。';
+ if(e&&e.status)return `サーバーがエラーを返しました（HTTP ${e.status}）。時間をおいて「最新を取得」を押してください。`;
+ if(typeof navigator!=='undefined'&&navigator.onLine===false)return 'オフラインです。電波・Wi-Fiを確認してください。';
+ if(e instanceof TypeError||/Load failed|Failed to fetch|NetworkError/i.test(m)){
+  return `通信できませんでした（${m}）。\nブラウザは「CORSで拒否された」のか「つながらない」のかを区別して教えてくれません。考えられる原因と回避策：\n① 電波・Wi-Fiを確認する\n② Safari のコンテンツブロッカーや iCloud プライベートリレーを、このサイトだけオフにして再読み込み\n③ API側がCORSを止めた場合：Cloudflare Workers などで中継（プロキシ）を作り、設定の「プロキシURL」に入れる`+(location.protocol==='file:'?'\n④ file:// で開いている場合：フォルダで「python3 -m http.server」を実行し http://localhost:8000/ で開く':'');
+ }
+ return m;
+}
+function showErr(where,e){const box=$('#err');box.innerHTML=`<div class="err"><b>${esc(where)}</b>\n${esc(explain(e))}</div>`}
+function clearErr(){$('#err').innerHTML=''}
+const px=u=>!S.proxy?u:(/=$/.test(S.proxy)?S.proxy+encodeURIComponent(u):S.proxy.replace(/\/+$/,'')+'/'+u);
+
+/* ---------- API：順番待ち＋間隔＋重みの管理（1分あたり S.budget まで） ---------- */
+const RL={log:[],q:[],busy:false,seq:0};
+function used(){const t=Date.now();while(RL.log.length&&t-RL.log[0].t>60000)RL.log.shift();return RL.log.reduce((s,x)=>s+x.w,0)}
+function setNet(msg){$('#net').textContent=(msg?msg+' ・ ':'')+`API使用 ${used()}/${S.budget}（1分）`+(RL.q.length?` ・ 待ち ${RL.q.length}件`:'')}
+function api(body,o={}){return new Promise((res,rej)=>{RL.q.push({body,prio:o.prio==null?1:o.prio,w:o.w||20,per:o.per||0,url:o.url||INFO_URL,res,rej,seq:RL.seq++});pump()})}
+async function pump(){
+ if(RL.busy)return;RL.busy=true;
+ try{
+  while(RL.q.length){
+   RL.q.sort((a,b)=>a.prio-b.prio||a.seq-b.seq);
+   const j=RL.q[0];
+   while(RL.log.length&&used()+j.w>S.budget){const wait=60000-(Date.now()-RL.log[0].t)+100;setNet(`上限待ち ${Math.ceil(wait/1000)}秒`);await sleep(Math.min(Math.max(wait,200),1000))}
+   RL.q.shift();
+   try{j.res(await call(j))}catch(e){j.rej(e)}
+   setNet();await sleep(j.w<=2?120:350);
+  }
+ }finally{RL.busy=false;setNet()}
+}
+async function call(j){
+ for(let k=0;;k++){
+  const ent={t:Date.now(),w:j.w};RL.log.push(ent);
+  const r=await fetch(px(j.url),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(j.body),cache:'no-store'});
+  if(r.status===429&&k<3){ent.w+=100;setNet('レート制限：待機中');await sleep(15000*(k+1));continue}
+  if(!r.ok){const e=new Error('HTTP '+r.status);e.status=r.status;throw e}
+  const d=await r.json();
+  if(d&&d.type==='error')throw new Error(d.message||'APIエラー');
+  if(j.per&&Array.isArray(d))ent.w+=Math.floor(d.length/j.per); // 返した件数に応じた追加の重み
+  return d;
+ }
+}
+
+/* ---------- リーダーボード ---------- */
+// 行の形（メモリ・保存とも）：[addr(0xなし), 口座価値, 週pnl, 週roi, 週vlm, 月pnl, 月roi, 月vlm, 全pnl, 全roi, 全vlm, 表示名]
+let ROWS=[],META=null,VIEW={pass:[],ex:{}},SHOWN=LIST_STEP,TAB='list';
+function compact(rows){
+ const out=[];
+ for(const r of rows){
+  if(!r||!r.ethAddress)continue;
+  const w={};for(const x of r.windowPerformances||[])if(Array.isArray(x))w[x[0]]=x[1]||{};
+  const g=(k,f)=>num(w[k]&&w[k][f]);
+  out.push([String(r.ethAddress).toLowerCase().replace(/^0x/,''),Math.round(num(r.accountValue)),
+   Math.round(g('week','pnl')),+g('week','roi').toPrecision(5),Math.round(g('week','vlm')),
+   Math.round(g('month','pnl')),+g('month','roi').toPrecision(5),Math.round(g('month','vlm')),
+   Math.round(g('allTime','pnl')),+g('allTime','roi').toPrecision(5),Math.round(g('allTime','vlm')),
+   r.displayName?String(r.displayName):0]);
+ }
+ return out;
+}
+const expand=c=>({a:'0x'+c[0],av:c[1],wP:c[2],wR:c[3],wV:c[4],mP:c[5],mR:c[6],mV:c[7],aP:c[8],aR:c[9],aV:c[10],n:c[11]||''});
+function saveLB(meta,comp){
+ store.del('lb');
+ const tiers=[c=>c[1]>=10000||c[8]>=1e5,c=>c[1]>=50000,null];
+ for(const f of tiers){
+  const arr=f?comp.filter(f):comp.slice().sort((a,b)=>b[1]-a[1]).slice(0,6000);
+  if(store.set('lb',{meta:Object.assign({},meta,{kept:arr.length}),rows:arr}))return arr.length;
+ }
+ return 0;
+}
+function setPg(f){const p=$('#pg');if(f==null){p.className='pg';p.firstChild.style.width='0'}else if(f<0){p.className='pg ind'}else{p.className='pg';p.firstChild.style.width=(f*100).toFixed(1)+'%'}}
+function setSt(t){$('#st').textContent=t}
+function stLine(extra){
+ if(!META)return extra||'';
+ const t=META.lm?`データ時刻 ${fT(META.lm)}`:'';
+ return [t,`${fN(META.total)}人`,META.cached?`保存分（${fN(ROWS.length)}人）を表示`:'',extra].filter(Boolean).join(' ・ ');
+}
+let loading=false;
+async function loadLB(force){
+ if(loading)return;loading=true;$('#reload').disabled=true;clearErr();
+ try{
+  const c=store.get('lb',null);
+  if(c&&Array.isArray(c.rows)&&!ROWS.length){META=Object.assign({},c.meta,{cached:true});setRows(c.rows)}
+  setSt(stLine('更新を確認中…'));setPg(-1);
+  let ver=null;
+  try{const h=await fetch(px(LB_URL),{method:'HEAD',cache:'no-store'});if(h.ok)ver=(h.headers.get('last-modified')||'')+'|'+(h.headers.get('content-length')||'')}catch(e){}
+  if(!force&&c&&c.meta&&ver&&c.meta.ver===ver&&ROWS.length){META.checked=Date.now();setSt(stLine('最新です'));setPg(null);return}
+  const r=await fetch(px(LB_URL),{cache:'no-store'});
+  if(!r.ok){const e=new Error('HTTP '+r.status);e.status=r.status;throw e}
+  const total=num(r.headers.get('content-length'));
+  let text='';
+  if(r.body&&r.body.getReader&&typeof TextDecoder!=='undefined'){
+   const rd=r.body.getReader(),dec=new TextDecoder();let got=0,lastT=0;
+   for(;;){const {done,value}=await rd.read();if(done)break;got+=value.length;text+=dec.decode(value,{stream:true});
+    const t=Date.now();if(t-lastT>150){lastT=t;setPg(total?got/total:-1);setSt(stLine(`ダウンロード中 ${(got/1048576).toFixed(1)}${total?' / '+(total/1048576).toFixed(1):''} MB`))}}
+   text+=dec.decode();
+  }else{setSt(stLine('ダウンロード中…'));text=await r.text()}
+  setSt(stLine('解析中…'));setPg(-1);await sleep(30);
+  let j;try{j=JSON.parse(text)}catch(e){throw new Error('データの形式が読めませんでした（JSON解析に失敗）。API仕様が変わった可能性があります。')}
+  text='';
+  const rows=j&&j.leaderboardRows;
+  if(!Array.isArray(rows))throw new Error('leaderboardRows が見つかりません（API仕様が変わった可能性）');
+  const comp=compact(rows);j=null;
+  const lm=r.headers.get('last-modified');
+  META={ver:ver||((lm||'')+'|'+total),lm:lm?Date.parse(lm):null,fetched:Date.now(),total:comp.length,cached:false};
+  setRows(comp);
+  const kept=saveLB(META,comp);
+  setSt(stLine(kept?'':'（端末に保存できませんでした）'));
+ }catch(e){
+  showErr('リーダーボードの取得に失敗',e);
+  setSt(stLine(ROWS.length?'前回保存したデータを表示中':'データなし'));
+ }finally{loading=false;$('#reload').disabled=false;setPg(null)}
+}
+function setRows(comp){const first=!ROWS.length;ROWS=comp.map(expand);SHOWN=LIST_STEP;analyze();render();if(first&&CUR)openDetail(CUR,false);deepScan()}
+
+/* ---------- 判定とスコア ---------- */
+let DEEP=store.get('deep2',{});
+function saveDeep(){
+ const t=Date.now();for(const k in DEEP)if(t-DEEP[k].t>DEEP_TTL*6)delete DEEP[k];
+ if(!store.set('deep2',DEEP)){const ks=Object.keys(DEEP).sort((a,b)=>DEEP[a].t-DEEP[b].t);ks.slice(0,ks.length>>1).forEach(k=>delete DEEP[k]);store.set('deep2',DEEP)}
+}
+const fresh=d=>d&&Date.now()-d.t<DEEP_TTL;
+function stage1(r){
+ if(KNOWN[r.a])return 'known';
+ if(r.av<S.minAV)return 'empty';
+ const t=r.mV/r.av;
+ if(t>S.maxTurn)return 'mm';
+ if(t<S.minTurn)return 'oneshot';
+ if(r.aP>0&&r.aV<S.noTrade*r.aP)return 'notrade';
+ if(S.allPos&&!(r.wR>0&&r.mR>0&&r.aR>0))return 'neg';
+ return null;
+}
+function neutral(r,d){
+ const shortR=d.gross>0?d.shortN/d.gross:0;
+ const fundR=r&&r.aP>0?d.fundAll/r.aP:0;
+ const av=r&&r.av>0?r.av:d.eq;
+ const flowR=av>0?d.ext/av:0;
+ const A=shortR>=S.shortR,B=fundR>=S.fundR,C=flowR>=S.flowR;
+ return {shortR,fundR,flowR,A,B,C,flag:A&&(B||C)};
+}
+function stage2(r,d){
+ if(!d||d.err)return null;
+ if(!d.capped&&d.trades<S.minTrades)return 'few';
+ if(neutral(r,d).flag)return 'neutral';
+ return null;
+}
+function score(r,d){
+ const s1=r.wP/7,s2=(r.mP-r.wP)/23;               // 直近7日 と 8〜30日前 の1日あたり損益
+ const stab=(s1>0&&s2>0)?Math.min(s1,s2)/Math.max(s1,s2):0;
+ const ok=d&&!d.err;
+ const av=r.av;                                     // 口座価値はリーダーボードの値（全DEX・現物込み）
+ const lev=ok?d.gross/av:null;                       // 実質レバレッジ（今）＝建玉総額÷口座価値
+ const levF=ok?(d.medN||0)/av:null;                  // 約定したときの建玉額（銘柄ごとの中央値）÷口座価値
+ const levAdj=Math.max(lev||0,levF||0,1);            // 大きい方を使う。1倍未満は1倍とみなす（過大評価しない）
+ const r1x=r.mP/(av*levAdj);                         // レバレッジ1倍換算の30日リターン＝損益÷建玉額
+ const edge=r.mV>0?r.mP/r.mV:0;                      // 取引量1ドルあたりの利益
+ const old=r.aV-r.mV,oldP=r.aP-r.mP;                 // 30日より前の取引量・損益
+ const hist=Math.min(1,Math.max(0,old/(3*Math.max(r.mV,1))))*(oldP>0?1:0.3); // 30日の3倍以上の取引が前にあり、そこでも勝っていれば満点
+ const allPos=r.wR>0&&r.mR>0&&r.aR>0;
+ const c={stab,ret:Math.max(0,Math.tanh(r1x/0.25)),hist,all:Math.max(0,Math.tanh(r.aR/2)),edge:Math.max(0,Math.tanh(edge/0.005))};
+ let v=100*(0.30*c.stab+0.25*c.ret+0.20*c.hist+0.10*c.all+0.15*c.edge);
+ if(!allPos)v*=0.5;
+ return {v,stab,lev,levF,levAdj,r1x,edge,hist,allPos,c};
+}
+function analyze(){
+ const pass=[],ex={};
+ for(const r of ROWS){
+  const d=DEEP[r.a];
+  r.sc=score(r,d);
+  const why=stage1(r)||stage2(r,d);
+  if(why)(ex[why]||(ex[why]=[])).push(r);else pass.push(r);
+ }
+ pass.sort((a,b)=>b.sc.v-a.sc.v);
+ VIEW={pass,ex};
+}
+
+/* ---------- 個別確認（上位から順に） ---------- */
+let GEN=0,SCAN={done:0,total:0,on:false};
+// 無期限先物のDEX一覧（メイン＋HIP-3）。1日保存
+let DEXS=null;
+async function dexes(prio){
+ if(DEXS)return DEXS;
+ const c=store.get('dexs',null);if(c&&Array.isArray(c.v)&&Date.now()-c.t<DAY)return DEXS=c.v;
+ try{const d=await api({type:'perpDexs'},{prio,w:20});DEXS=[''].concat((Array.isArray(d)?d:[]).filter(x=>x&&x.name).map(x=>String(x.name)));store.set('dexs',{t:Date.now(),v:DEXS})}
+ catch(e){return ['']}
+ return DEXS;
+}
+// 建玉：全DEXの clearinghouseState ＋ 現物の残高（統合口座では証拠金が現物側にある）
+async function fetchState(a,prio){
+ const ds=await dexes(prio);
+ const parts=await Promise.all(ds.map(dx=>dx?api({type:'clearinghouseState',user:a,dex:dx},{prio,w:2}).catch(()=>null):api({type:'clearinghouseState',user:a},{prio,w:2})));
+ const sp=await api({type:'spotClearinghouseState',user:a},{prio,w:2}).catch(()=>null);
+ return sumState(parts,sp);
+}
+const STABLE=/^(USDC|USDT0?|USDH|USDE|USDHL)$/;
+function sumState(parts,sp){
+ const pos=[];let gross=0,shortN=0,fundAll=0,perp=0,spot=0;
+ for(const cs of parts){if(!cs)continue;perp+=num(cs.marginSummary&&cs.marginSummary.accountValue);
+  for(const p of cs.assetPositions||[]){
+   const q=p&&p.position;if(!q)continue;const s=num(q.szi);if(!s)continue;
+   const v=Math.abs(num(q.positionValue)),cf=q.cumFunding||{};
+   gross+=v;if(s<0)shortN+=v;fundAll-=num(cf.allTime);           // cumFunding はマイナスが「受け取り」
+   pos.push({c:String(q.coin),s,v,lt:q.leverage&&q.leverage.type,lv:q.leverage?num(q.leverage.value):0,liq:q.liquidationPx==null?null:num(q.liquidationPx),u:num(q.unrealizedPnl),e:num(q.entryPx),fo:-num(cf.sinceOpen)});
+  }}
+ for(const b of (sp&&sp.balances)||[])if(STABLE.test(b.coin))spot+=num(b.total)-num(b.hold); // hold は先物の証拠金・注文に使用中
+ pos.sort((a,b)=>b.v-a.v);
+ return {eq:perp+spot,perp,spot,gross,shortN,fundAll,pos};
+}
+async function fetchDeep(a){
+ const st=Date.now()-30*DAY;
+ const cs=await fetchState(a,1);
+ const fills=await api({type:'userFillsByTime',user:a,startTime:st,aggregateByTime:true},{w:20,per:20});
+ const led=await api({type:'userNonFundingLedgerUpdates',user:a,startTime:st},{w:20});
+ return Object.assign({t:Date.now()},cs,sumFills(fills),sumLed(led,a));
+}
+const isSpot=f=>/^@|\//.test(String(f.coin))||f.dir==='Buy'||f.dir==='Sell';
+function sumFills(F){
+ F=Array.isArray(F)?F:[];const o=new Set(),ns=[];let rp=0,fee=0;
+ for(const f of F){o.add(f.oid);rp+=num(f.closedPnl);fee+=num(f.fee);
+  if(!isSpot(f)){const st=num(f.startPosition),af=st+(f.side==='B'?1:-1)*num(f.sz);ns.push(Math.max(Math.abs(st),Math.abs(af))*num(f.px))}} // 約定したときの、その銘柄の建玉額
+ ns.sort((a,b)=>a-b);
+ return {trades:o.size,nf:F.length,capped:F.length>=2000,rp,fee,medN:ns.length?ns[ns.length>>1]:0};
+}
+const SENDS=['send','spotTransfer','internalTransfer','subAccountTransfer'];
+function sumLed(L,a){
+ let dep=0,wd=0,io=0,nd=0,nw=0;
+ for(const x of Array.isArray(L)?L:[]){const d=x&&x.delta;if(!d)continue;
+  if(d.type==='deposit'){dep+=num(d.usdc);nd++}
+  else if(d.type==='withdraw'){wd+=num(d.usdc);nw++}
+  else if(SENDS.includes(d.type)){const f=String(d.user||'').toLowerCase(),to=String(d.destination||'').toLowerCase();if(!(f===a&&to===a))io+=num(d.usdcValue!=null?d.usdcValue:d.usdc)}
+ }
+ return {dep,wd,nd,nw,ext:dep+wd,io};
+}
+async function deepScan(){
+ const g=++GEN;let n=0;SCAN.on=true;
+ while(g===GEN){
+  analyze();
+  const top=VIEW.pass.slice(0,S.deepN);
+  SCAN.total=top.length;SCAN.done=top.filter(r=>fresh(DEEP[r.a])).length;
+  render();
+  const need=top.find(r=>!fresh(DEEP[r.a]));
+  if(!need||n>S.deepN*4)break;
+  try{DEEP[need.a]=await fetchDeep(need.a)}
+  catch(e){
+   DEEP[need.a]={t:Date.now()-DEEP_TTL+120e3,err:explain(e).split('\n')[0]}; // 2分後に再挑戦
+   if(!(e&&e.status)){showErr('個別データの取得に失敗（確認を中断しました）',e);break}
+  }
+  n++;if(g===GEN)saveDeep();
+ }
+ if(g===GEN){SCAN.on=false;analyze();render()}
+}
+
+/* ---------- 描画 ---------- */
+const RS={
+ neutral:()=>'市場中立の疑い（外部でヘッジしている可能性）',
+ few:()=>`取引回数が少ない（30日で${S.minTrades}回未満）`,
+ known:()=>'外部ヘッジ勢（既知のアドレス）',
+ mm:()=>`業者タイプ（30日回転率 > ${S.maxTurn}倍）`,
+ oneshot:()=>`一発屋（30日回転率 < ${S.minTurn}倍）`,
+ notrade:()=>`取引していない（全期間 取引量 < 利益×${S.noTrade}）`,
+ neg:()=>'マイナスの期間がある（7日・30日・全期間）',
+ empty:()=>`口座が空（口座価値 < ${fUsd(S.minAV)}）`
+};
+function exNote(k,r){
+ const d=DEEP[r.a];
+ switch(k){
+  case 'known':return KNOWN[r.a];
+  case 'empty':return `口座 ${fUsd(r.av)} ・ 全期間 ${fUsd(r.aP,1)}`;
+  case 'mm':case 'oneshot':return `回転率 ${fX(r.mV/r.av)} ・ 口座 ${fUsd(r.av)}`;
+  case 'notrade':return `取引量 ${fUsd(r.aV)} ・ 利益 ${fUsd(r.aP,1)}`;
+  case 'neg':return `7日 ${fPct(r.wR)} / 30日 ${fPct(r.mR)} / 全 ${fPct(r.aR)}`;
+  case 'few':return d?`30日 ${d.trades}回 ・ 口座 ${fUsd(r.av)}`:'';
+  case 'neutral':{if(!d)return '';const z=neutral(r,d);return `ショート ${fPct(z.shortR,0)} ・ Funding ${fPct(z.fundR,0)} ・ 入出金 ${fX(z.flowR)}`}
+ }
+ return '';
+}
+function card(r,i){
+ const d=DEEP[r.a],s=r.sc,ok=d&&!d.err;
+ const tg=[];
+ if(ok)tg.push(`<span class="tag ok">確認済 ${ago(d.t)}</span>`);else if(d&&d.err)tg.push('<span class="tag wa">確認失敗</span>');else tg.push('<span class="tag">未確認（暫定スコア）</span>');
+ if(ok){tg.push(`<span class="tag">取引 ${d.capped?'2000+':d.trades}回/30日</span>`);const z=neutral(r,d);if(z.A)tg.push(`<span class="tag wa">ショート${fPct(z.shortR,0)}</span>`);if(d.pos.length)tg.push(`<span class="tag">建玉 ${d.pos.length}銘柄</span>`)}
+ if(!s.allPos)tg.push('<span class="tag dn">マイナス期間あり</span>');
+ return `<button class="card" type="button" data-a="${r.a}">
+<div class="c1"><span class="rk">${i+1}</span><span class="ad">${short(r.a)}</span><span class="nm">${esc(r.n)}</span><span class="sc"><small>スコア</small>${s.v.toFixed(0)}</span></div>
+<div class="mt">
+<div><small>口座価値</small>${fUsd(r.av)}</div>
+<div><small>30日 PnL</small><span class="${cls(r.mP)}">${fUsd(r.mP,1)}</span></div>
+<div><small>30日 ROI</small><span class="${cls(r.mR)}">${fPct(r.mR)}</span></div>
+<div><small>回転率(30日)</small>${fX(r.mV/r.av)}</div>
+<div><small>全期間 PnL</small><span class="${cls(r.aP)}">${fUsd(r.aP,1)}</span></div>
+<div><small>全期間 ROI</small><span class="${cls(r.aR)}">${fPct(r.aR)}</span></div>
+<div><small>実質レバ 今/約定時</small>${ok?(s.lev?fX(s.lev).replace('倍',''):'0')+' / '+(s.levF!=null?fX(s.levF):'–'):'–'}</div>
+<div><small>1倍換算 30日</small><span class="${cls(s.r1x)}">${ok?fPct(s.r1x):'–'}</span></div>
+<div><small>安定度 / 実績</small>${(s.stab*100).toFixed(0)} / ${(s.hist*100).toFixed(0)}</div>
+</div>
+<div class="tags">${tg.join('')}</div></button>`;
+}
+function renderList(){
+ const v=$('#v-list');
+ if(!ROWS.length){if(!loading)v.innerHTML='<p class="ld">データがありません。「最新を取得」を押してください。</p>';return}
+ const {pass,ex}=VIEW;const exN=Object.values(ex).reduce((s,a)=>s+a.length,0);
+ let h=`<div class="sum">
+<div><small>通過</small><b>${fN(pass.length)}</b>人</div>
+<div><small>個別確認</small><b>${SCAN.done}/${SCAN.total}</b>${SCAN.on?' 確認中':''}</div>
+<div><small>除外</small><b>${fN(exN)}</b>人</div>
+<div class="hide-sm"><small>データ</small><b>${META&&META.lm?fT(META.lm):'–'}</b></div></div>`;
+ h+=pass.slice(0,SHOWN).map(card).join('');
+ if(pass.length>SHOWN)h+=`<button class="btn more" type="button" id="more">さらに表示（残り ${fN(pass.length-SHOWN)}人）</button>`;
+ if(!pass.length)h+='<p class="ld">条件に合う人がいません。設定でフィルターをゆるめてください。</p>';
+ h+='<h2>除外された人</h2><p class="note">理由ごとに、全期間の利益が大きい順に30人まで表示。タップで詳細。</p>';
+ for(const k of Object.keys(RS)){const a=ex[k];if(!a||!a.length)continue;
+  const top=a.slice().sort((x,y)=>y.aP-x.aP).slice(0,30);
+  h+=`<details class="ex" data-k="${k}"><summary><span>${esc(RS[k]())}</span><b>${fN(a.length)}</b></summary>${top.map(r=>`<button class="xr" type="button" data-a="${r.a}"><span class="ad">${short(r.a)}</span><span>${esc(exNote(k,r))}</span></button>`).join('')}</details>`;
+ }
+ const open=[...v.querySelectorAll('details[open]')].map(x=>x.dataset.k);
+ v.innerHTML=h;
+ open.forEach(k=>{const x=v.querySelector(`details[data-k="${k}"]`);if(x)x.open=true});
+}
+function portfolio(){
+ const ppl=VIEW.pass.filter(r=>DEEP[r.a]&&!DEEP[r.a].err).slice(0,S.topN);
+ const m=new Map();let gl=0;
+ for(const r of ppl){const d=DEEP[r.a],av=r.av;
+  for(const p of d.pos){const e=(p.s<0?-1:1)*p.v/av;const o=m.get(p.c)||{c:p.c,e:0,L:0,Sh:0};o.e+=e;if(p.s>0)o.L++;else o.Sh++;m.set(p.c,o)}
+  gl+=d.gross/av;
+ }
+ const N=ppl.length||1;const arr=[...m.values()];arr.forEach(o=>o.e/=N);
+ const G=arr.reduce((s,o)=>s+Math.abs(o.e),0);arr.forEach(o=>o.w=G>0?o.e/G:0);
+ arr.sort((a,b)=>Math.abs(b.e)-Math.abs(a.e));
+ return {ppl,arr,G,avgGross:gl/N,net:arr.reduce((s,o)=>s+o.e,0)};
+}
+function renderPort(){
+ const v=$('#v-port');
+ const P=portfolio();
+ if(!P.ppl.length){v.innerHTML=`<p class="ld">${SCAN.on?'個別確認の途中です。確認済みの人が出たら表示します。':'確認済みの人がいません。'}</p>`;return}
+ const mx=Math.max(...P.arr.map(o=>Math.abs(o.w)),0.0001);
+ let h=`<h2>上位${P.ppl.length}人の平均ポートフォリオ</h2>
+<p class="note">各人の銘柄ごとのネット建玉を、その人の口座価値で割って（口座比）、人数で平均。右の「1倍換算」は、合計の大きさ（絶対値の和）を100%にそろえた比率＝資金1ドルをレバレッジ1倍で持つならこの配分、という意味です。</p>
+<div class="kv">
+<div><small>平均の実質レバレッジ</small><b>${fX(P.avgGross)}</b></div>
+<div><small>平均のネット（口座比）</small><b class="${cls(P.net)}">${fPct(P.net)}</b></div>
+<div><small>1倍換算のネット</small><b class="${cls(P.net)}">${fPct(P.G>0?P.net/P.G:0)}</b></div>
+<div><small>銘柄数</small><b>${P.arr.length}</b></div></div>
+<div class="scroll"><table><thead><tr><th>銘柄</th><th>方向</th><th>口座比</th><th>1倍換算</th><th style="min-width:110px">ショート ｜ ロング</th><th>L/S人数</th></tr></thead><tbody>`;
+ h+=P.arr.map(o=>{const w=Math.abs(o.w)/mx*50;const st=o.w>=0?`left:50%;width:${w}%;background:var(--up)`:`left:${50-w}%;width:${w}%;background:var(--dn)`;
+  return `<tr><td>${esc(o.c)}</td><td class="${cls(o.e)}">${o.e>0?'ロング':o.e<0?'ショート':'–'}</td><td class="${cls(o.e)}">${fPct(o.e)}</td><td class="${cls(o.w)}"><b>${fPct(o.w)}</b></td><td><div class="bar"><span class="mid"></span><i style="${st}"></i></div></td><td>${o.L}/${o.Sh}</td></tr>`}).join('');
+ h+=`</tbody></table></div><h3>対象の人</h3>`+P.ppl.map(r=>`<button class="xr" type="button" data-a="${r.a}"><span class="ad">${short(r.a)}</span><span>スコア ${r.sc.v.toFixed(0)} ・ 実質レバ ${fX(r.sc.lev)} ・ 口座 ${fUsd(r.av)}</span></button>`).join('')
+  +'<p class="note">対象は無期限先物の建玉（メイン＋HIP-3の株・指数など）です。現物トークンと Vault は含みません。建玉は個別確認の時点（最大30分前）のものです。</p>';
+ v.innerHTML=h;
+}
+function renderSet(){
+ const v=$('#v-set');if(v.dataset.built)return;v.dataset.built=1;
+ v.innerHTML=`<h2>フィルターと設定</h2><p class="note">変えるとすぐ再計算し、個別確認をやり直します。この端末に保存されます。</p><form class="form" id="fm">`+
+ FIELDS.map(([k,l,hlp,step,t])=>t==='bool'?`<div class="fld"><label><input type="checkbox" id="f-${k}" ${S[k]?'checked':''}>${esc(l)}</label><small>${esc(hlp)}</small></div>`
+  :`<div class="fld"><label for="f-${k}">${esc(l)}</label><small>${esc(hlp)}</small><input id="f-${k}" ${t==='text'?'type="text" inputmode="url" autocapitalize="off" spellcheck="false"':`type="number" inputmode="decimal" step="${step}" min="0"`} value="${esc(S[k])}"></div>`).join('')+
+ `</form><p style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn" type="button" id="reset">初期値に戻す</button><button class="btn" type="button" id="clr">保存データを消す</button></p>
+<h3>スコアの計算</h3><p class="note">スコア＝100×（0.30×安定度＋0.25×1倍換算30日＋0.20×実績の長さ＋0.10×全期間ROI＋0.15×取引量あたり利益）。<br>
+・安定度：直近7日と8〜30日前の「1日あたり損益」の小さい方÷大きい方（どちらもプラスのときだけ。1に近いほど安定）<br>
+・1倍換算30日：30日の損益÷建玉額。建玉額は「今の建玉総額」と「30日の約定のときの建玉額の中央値（銘柄ごと）」と「口座価値」のいちばん大きいもの（レバ1倍未満でも過大評価しない）。25%で約0.76点<br>
+・リーダーボードのROIは、期間中に入金があると大きく出ることがあるので、1倍換算には使わず損益の額から計算しています<br>
+・実績の長さ：30日より前に、30日分の3倍以上の取引量があれば満点。30日より前が赤字なら0.3倍<br>
+・全期間ROI：200%で約0.76点 ・取引量あたり利益：30日PnL÷30日取引量。0.5%で約0.76点<br>
+・7日・30日・全期間のどれかがマイナスならスコア半分<br>
+・「未確認」の人は建玉を見ていない暫定スコア（レバ1倍とみなす）です。</p>
+<h3>市場中立の疑い（個別確認のあと）</h3><p class="note">A：建玉のショート比率が基準以上、B：受け取ったファンディング（今持っている銘柄の通算）÷全期間利益が基準以上、C：30日のブリッジ入出金合計÷口座価値が基準以上。<b>A かつ（B または C）</b>で除外します。</p>
+<h3>APIの使い方</h3><p class="note">IP単位で1分あたり重み1200が公式の上限です。この画面は1件ずつ順番に、0.35秒以上あけて呼び、1分の合計が「API重みの上限」を超えないように待ちます。個別確認の結果は30分間この端末に保存します。</p>`;
+ v.addEventListener('input',onSet);v.addEventListener('change',onSet);
+}
+let setT=0;
+function onSet(e){
+ const el=e.target;if(!el.id||!el.id.startsWith('f-'))return;const k=el.id.slice(2);
+ if(el.type==='checkbox')S[k]=el.checked;else if(el.type==='text')S[k]=el.value.trim();else{const n=parseFloat(el.value);if(!Number.isFinite(n))return;S[k]=n}
+ if(k==='deepN')S[k]=Math.max(1,Math.min(200,Math.round(S[k])));
+ if(k==='topN')S[k]=Math.max(1,Math.round(S[k]));
+ if(k==='budget')S[k]=Math.max(50,Math.min(1200,S[k]));
+ store.set('set',S);clearTimeout(setT);setT=setTimeout(()=>{analyze();render();deepScan()},500);
+}
+function render(){
+ if(TAB==='list')renderList();else if(TAB==='port')renderPort();else renderSet();
+}
+
+/* ---------- 詳細 ---------- */
+let CUR=null;
+const DIRJ={'Open Long':'新規ロング','Close Long':'決済ロング','Open Short':'新規ショート','Close Short':'決済ショート','Buy':'現物買い','Sell':'現物売り','Long > Short':'ドテン L→S','Short > Long':'ドテン S→L'};
+const LT={deposit:'入金',withdraw:'出金',send:'送金',spotTransfer:'送金(現物)',internalTransfer:'送金(内部)',subAccountTransfer:'サブ口座',accountClassTransfer:'現物⇄先物',vaultDeposit:'Vault預入',vaultWithdraw:'Vault引出',vaultCreate:'Vault作成',vaultDistribution:'Vault分配',rewardsClaim:'報酬',spotGenesis:'配布',cStakingTransfer:'ステーキング',liquidation:'清算',accountActivationGas:'有効化手数料',vaultLeaderCommission:'Vaultリーダー報酬',deployGasAuction:'ガス'};
+// 仕組み上のアドレス（HyperEVM へのブリッジ）
+const sysName=x=>x==='0x2222222222222222222222222222222222222222'?'HyperEVM へ（HYPE）':/^0x20{30,}[0-9a-f]{1,9}$/.test(x)?'HyperEVM へ（トークン）':'';
+const aL=(x,self)=>{x=String(x||'').toLowerCase();if(!isAddr(x))return esc(x||'?');if(x===self)return '自分';const n=sysName(x);return n?`<span class="wa">${n}</span>`:`<button class="al" type="button" data-a="${x}">${short(x)}</button>`};
+function openDetail(a,push){
+ a=String(a).toLowerCase();if(!isAddr(a))return;
+ if(push!==false){try{history.pushState({d:a},'','#'+a)}catch(e){}}
+ CUR=a;const dv=$('#dv');dv.hidden=false;document.body.classList.add('lock');dv.scrollTop=0;
+ const r=ROWS.find(x=>x.a===a),d=DEEP[a];
+ let h=`<div class="dh"><div class="wrap"><button class="btn" type="button" id="back">← 戻る</button><span class="ad">${a}</span><button class="btn" type="button" id="copy">コピー</button></div></div><div class="wrap">`;
+ h+=`<div class="links"><a href="https://app.hyperliquid.xyz/explorer/address/${a}" target="_blank" rel="noopener">公式エクスプローラー</a><a href="https://hypurrscan.io/address/${a}" target="_blank" rel="noopener">Hypurrscan</a><a href="https://arbiscan.io/address/${a}" target="_blank" rel="noopener">Arbiscan（出金先側）</a></div>`;
+ if(r){
+  const s=r.sc,why=stage1(r)||stage2(r,d);
+  h+=`<h2>${esc(r.n||short(a))} ${why?`<span class="tag dn">除外：${esc(RS[why]())}</span>`:'<span class="tag ok">フィルター通過</span>'}</h2>
+<div class="kv"><div><small>スコア</small><b>${s.v.toFixed(1)}</b></div><div><small>口座価値</small><b>${fUsd(r.av)}</b></div><div><small>回転率(30日)</small><b>${fX(r.mV/r.av)}</b></div><div><small>実質レバ 今 / 約定時</small><b>${s.lev==null?'未確認':fX(s.lev)+' / '+fX(s.levF)}</b></div>
+<div><small>7日</small><b class="${cls(r.wP)}">${fUsd(r.wP,1)} (${fPct(r.wR)})</b></div><div><small>30日</small><b class="${cls(r.mP)}">${fUsd(r.mP,1)} (${fPct(r.mR)})</b></div><div><small>全期間</small><b class="${cls(r.aP)}">${fUsd(r.aP,1)} (${fPct(r.aR)})</b></div><div><small>取引量 30日/全期間</small><b>${fUsd(r.mV)} / ${fUsd(r.aV)}</b></div></div>
+<h3>スコアの内訳</h3><div class="kv">${[['安定度（7日と8〜30日前）',s.c.stab,(s.stab*100).toFixed(0)+'/100'],['1倍換算30日（損益÷建玉額）',s.c.ret,s.lev==null?'未確認':fPct(s.r1x)],['実績の長さ',s.c.hist,(s.hist*100).toFixed(0)+'/100'],['全期間ROI',s.c.all,fPct(r.aR)],['取引量あたり利益',s.c.edge,(s.edge*100).toFixed(3)+'%']].map(([l,c,t])=>`<div><small>${l}</small><b>${t}</b><div class="sbar"><i style="width:${(c*100).toFixed(0)}%"></i></div></div>`).join('')}</div>`;
+  if(d&&!d.err){const z=neutral(r,d);
+   h+=`<h3>市場中立のチェック（${ago(d.t)}に確認）</h3><div class="kv">
+<div><small>A ショート比率</small><b class="${z.A?'wa':''}">${fPct(z.shortR,0)} ${z.A?'該当':''}</b></div>
+<div><small>B Funding受取÷全期間利益</small><b class="${z.B?'wa':''}">${fPct(z.fundR,0)} ${z.B?'該当':''}</b></div>
+<div><small>C 30日の入出金÷口座</small><b class="${z.C?'wa':''}">${fX(z.flowR)} ${z.C?'該当':''}</b></div>
+<div><small>30日の取引回数</small><b>${d.capped?'2000以上':d.trades+'回'}</b></div></div>
+<p class="note">30日：入金 ${fUsd(d.dep)}（${d.nd}回）・出金 ${fUsd(d.wd)}（${d.nw}回）・他アドレスとの送受 ${fUsd(d.io)}</p>`}
+ }else h+='<h2>リーダーボードにないアドレス</h2><p class="note">成績データはありません。建玉と入出金だけ表示します。</p>';
+ h+=`<h3>現在のポジション</h3><div id="d-pos" class="ld">読み込み中…</div>
+<h3>入出金の履歴</h3><div id="d-led" class="ld">読み込み中…</div>
+<h3>直近の約定</h3><div id="d-fills" class="ld">読み込み中…</div>
+<h3>ファンディング収支</h3><div id="d-fund" class="ld">読み込み中…</div></div>`;
+ dv.innerHTML=h;
+ const put=async(k,fn)=>{try{const x=await fn();if(CUR===a)$('#d-'+k).innerHTML=x}catch(e){if(CUR===a)$('#d-'+k).innerHTML=`<div class="err">${esc(explain(e))}</div>`}};
+ const cs=fetchState(a,0);
+ const led=api({type:'userNonFundingLedgerUpdates',user:a},{prio:0,w:20});
+ const ex=api({type:'userDetails',user:a},{prio:0,w:40,url:EXPL_URL}).catch(()=>null);
+ const fills=api({type:'userFills',user:a},{prio:0,w:20,per:20});
+ const fund=api({type:'userFunding',user:a},{prio:0,w:20,per:20});
+ put('pos',async()=>posHtml(await cs,r));
+ put('led',async()=>ledHtml(await led,await ex,a));
+ put('fills',async()=>fillsHtml(await fills));
+ put('fund',async()=>fundHtml(await fund));
+}
+function closeDetail(){CUR=null;$('#dv').hidden=true;$('#dv').innerHTML='';document.body.classList.remove('lock')}
+function posHtml(c,r){
+ const av=r&&r.av>0?r.av:c.eq;
+ let h=`<div class="kv"><div><small>資金（今・先物＋現物USDC）</small><b>${fUsd(c.eq)}</b></div><div><small>建玉総額</small><b>${fUsd(c.gross)}</b></div><div><small>実質レバレッジ</small><b>${av>0?fX(c.gross/av):'–'}</b></div><div><small>ネット（ロング−ショート）</small><b class="${cls(c.gross-2*c.shortN)}">${fUsd(c.gross-2*c.shortN,1)}</b></div></div>`;
+ if(!c.pos.length)return h+'<p class="note">いまはポジションがありません（無期限先物。メイン＋HIP-3）。</p>';
+ h+=`<div class="scroll"><table><thead><tr><th>銘柄</th><th>方向</th><th>サイズ</th><th>建玉額</th><th>設定レバ</th><th>実質レバ</th><th>建値</th><th>清算価格</th><th>含み損益</th><th>Funding受取</th></tr></thead><tbody>`+
+ c.pos.map(p=>`<tr><td>${esc(p.c)}</td><td class="${p.s>0?'up':'dn'}">${p.s>0?'ロング':'ショート'}</td><td>${fN(Math.abs(p.s),4)}</td><td>${fUsd(p.v)}</td><td>${p.lv?p.lv+'倍':'–'} <span class="mu">${p.lt==='isolated'?'分離':p.lt==='cross'?'クロス':''}</span></td><td>${av>0?fX(p.v/av):'–'}</td><td>${fPx(p.e)}</td><td>${p.liq?fPx(p.liq):'–'}</td><td class="${cls(p.u)}">${fUsd(p.u,1)}</td><td class="${cls(p.fo)}">${fUsd(p.fo,1)}</td></tr>`).join('')+
+ '</tbody></table></div><p class="note">実質レバ＝建玉額÷口座価値（リーダーボードの値）。Funding受取は建ててからの合計（マイナスは支払い）。「xyz:」などで始まる銘柄はHIP-3（株・指数など）。</p>';
+ return h;
+}
+function ledHtml(L,X,a){
+ L=Array.isArray(L)?L.slice().sort((x,y)=>y.time-x.time):[];
+ if(!L.length)return '<p class="note">入出金の記録はありません。</p>';
+ const wm=new Map();
+ for(const t of (X&&X.txs)||[]){const ac=t&&t.action;if(ac&&ac.type==='withdraw3'&&ac.destination)wm.set(num(ac.time),String(ac.destination).toLowerCase())}
+ const agg=new Map();let tin=0,tout=0;
+ const rows=L.slice(0,150).map(x=>{
+  const d=x.delta||{},t=d.type;let amt=d.usdc!=null?num(d.usdc):d.usdcValue!=null?num(d.usdcValue):null,dir=0,cp='',tok='',lab=LT[t]||t;
+  if(t==='deposit'){dir=1;cp='Arbitrum から（ブリッジ）'}
+  else if(t==='withdraw'){dir=-1;const dst=wm.get(Math.round(num(d.nonce)/1000));cp=dst?'→ '+(dst===a?'自分の Arbitrum アドレス':aL(dst,a)):'→ Arbitrum（宛先は未取得）'}
+  else if(SENDS.includes(t)){const f=String(d.user||'').toLowerCase(),to=String(d.destination||'').toLowerCase();amt=num(d.usdcValue!=null?d.usdcValue:d.usdc!=null?d.usdc:0);
+   if(d.token&&String(d.token).split(':')[0]!=='USDC')tok=`${fN(num(d.amount),2)} ${esc(String(d.token).split(':')[0])}`;
+   if(f===a&&to===a){lab='口座内移動';cp=`${esc(d.sourceDex||'perp')}→${esc(d.destinationDex||'perp')}`}
+   else if(f===a){dir=-1;cp='→ '+aL(to,a);agg.set(to,(agg.get(to)||0)-amt)}else{dir=1;cp='← '+aL(f,a);agg.set(f,(agg.get(f)||0)+amt)}}
+  else if(t==='accountClassTransfer')cp=d.toPerp?'現物→先物':'先物→現物';
+  else if(t==='vaultDeposit'){dir=-1;cp='→ Vault '+aL(d.vault,a)}
+  else if(t==='vaultWithdraw'){dir=1;amt=num(d.netWithdrawnUsd!=null?d.netWithdrawnUsd:d.requestedUsd);cp='← Vault '+aL(d.vault,a)}
+  if(amt==null&&d.token)tok=`${fN(num(d.amount),2)} ${esc(String(d.token).split(':')[0])}`;
+  if(amt!=null){if(dir>0)tin+=amt;else if(dir<0)tout+=amt}
+  return `<tr><td>${fT(x.time)}</td><td class="l wr"><b>${esc(lab)}</b> ${cp}${tok?` <span class="mu">${tok}</span>`:''}</td><td class="${dir>0?'up':dir<0?'dn':''}">${amt==null?'':(dir<0?'−':dir>0?'+':'')+fUsd(amt)}</td></tr>`;
+ });
+ const top=[...agg.entries()].sort((x,y)=>Math.abs(y[1])-Math.abs(x[1])).slice(0,6);
+ let h=`<p class="note">直近${rows.length}件（${fD(L[Math.min(149,L.length-1)].time)}〜）：入ってきた ${fUsd(tin)} ・ 出ていった ${fUsd(tout)}。アドレスをタップすると、その相手の建玉と入出金を見られます。</p>`;
+ if(top.length)h+=`<div class="note">主な送金相手：${top.map(([k,v])=>`${aL(k,a)} <span class="${cls(v)}">${fUsd(v,1)}</span>`).join(' ・ ')}</div>`;
+ h+=`<div class="scroll"><table><thead><tr><th>日時</th><th>内容・相手</th><th>金額</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>
+<p class="note">出金の宛先は公式エクスプローラーの直近300件の操作から照合しています。古い出金は「未取得」になります（ふつうは自分のアドレス宛て。Arbiscanで追えます）。</p>`;
+ return h;
+}
+function fillsHtml(F){
+ F=Array.isArray(F)?F.slice().sort((x,y)=>y.time-x.time):[];
+ if(!F.length)return '<p class="note">約定はありません。</p>';
+ let rp=0,fee=0,w=0,l=0;for(const f of F){const c=num(f.closedPnl);rp+=c;fee+=num(f.fee);if(c>0)w++;else if(c<0)l++}
+ const h=`<p class="note">取得した${fN(F.length)}件（${fT(F[F.length-1].time)}〜${fT(F[0].time)}）：確定損益 <span class="${cls(rp)}">${fUsd(rp,1)}</span> ・ 手数料 ${fUsd(fee)} ・ 決済の勝率 ${w+l?fPct(w/(w+l),false):'–'}（${w}勝${l}敗）</p>`;
+ return h+`<div class="scroll"><table><thead><tr><th>日時</th><th>銘柄</th><th>内容</th><th>価格</th><th>数量</th><th>金額</th><th>確定損益</th></tr></thead><tbody>`+
+  F.slice(0,60).map(f=>{const c=num(f.closedPnl);return `<tr><td>${fT(f.time)}</td><td>${esc(f.coin)}</td><td class="l ${/Long|Buy/.test(f.dir)&&!/Close/.test(f.dir)?'up':/Short|Sell/.test(f.dir)&&!/Close/.test(f.dir)?'dn':''}">${esc(DIRJ[f.dir]||f.dir)}</td><td>${fPx(num(f.px))}</td><td>${fN(num(f.sz),4)}</td><td>${fUsd(num(f.px)*num(f.sz))}</td><td class="${cls(c)}">${c?fUsd(c,1):''}</td></tr>`}).join('')+
+  '</tbody></table></div><p class="note">新しい順に60件。同じ注文が分かれて約定したものは別の行になります。</p>';
+}
+function fundHtml(U){
+ U=Array.isArray(U)?U:[];
+ if(!U.length)return '<p class="note">ファンディングの記録はありません。</p>';
+ const m=new Map();let tot=0,t0=Infinity,t1=0;
+ for(const u of U){const d=u.delta||{};const v=num(d.usdc);tot+=v;m.set(d.coin,(m.get(d.coin)||0)+v);t0=Math.min(t0,u.time);t1=Math.max(t1,u.time)}
+ const days=Math.max((t1-t0)/DAY,1/24);
+ const arr=[...m.entries()].sort((x,y)=>Math.abs(y[1])-Math.abs(x[1]));
+ return `<div class="kv"><div><small>合計（＋は受け取り）</small><b class="${cls(tot)}">${fUsd(tot,1)}</b></div><div><small>1日あたり</small><b class="${cls(tot)}">${fUsd(tot/days,1)}</b></div><div><small>期間</small><b>${fT(t0)}〜${fT(t1)}</b></div><div><small>件数</small><b>${fN(U.length)}</b></div></div>
+<div class="scroll"><table><thead><tr><th>銘柄</th><th>受取(＋)/支払(−)</th></tr></thead><tbody>${arr.slice(0,15).map(([c,v])=>`<tr><td>${esc(c)}</td><td class="${cls(v)}">${fUsd(v,1)}</td></tr>`).join('')}</tbody></table></div>
+<p class="note">APIが返す直近2000件まで（1時間ごと×銘柄ごとの記録なので、銘柄が多い人は数日分）。通算は「現在のポジション」の各銘柄にもあります。</p>`;
+}
+
+/* ---------- 操作 ---------- */
+document.addEventListener('click',e=>{
+ const b=e.target.closest('[data-a]');if(b){e.preventDefault();openDetail(b.dataset.a);return}
+ const t=e.target.closest('.tab');if(t){TAB=t.dataset.v;document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x===t));['list','port','set'].forEach(k=>$('#v-'+k).hidden=k!==TAB);render();window.scrollTo(0,0);return}
+ const id=e.target.id;
+ if(id==='more'){SHOWN+=LIST_STEP;renderList()}
+ else if(id==='reload')loadLB(true);
+ else if(id==='back'){if(history.state&&history.state.d)history.back();else{try{history.replaceState(null,'',location.pathname+location.search)}catch(x){}closeDetail()}}
+ else if(id==='copy'&&CUR){const a=CUR;try{navigator.clipboard.writeText(a).then(()=>{e.target.textContent='コピー済'},()=>{e.target.textContent='できません'})}catch(x){e.target.textContent='できません'}}
+ else if(id==='reset'){S=Object.assign({},DEF);store.set('set',S);const v=$('#v-set');v.dataset.built='';renderSet();analyze();deepScan()}
+ else if(id==='clr'){store.del('lb');store.del('deep2');store.del('dexs');DEEP={};e.target.textContent='消しました'}
+});
+window.addEventListener('popstate',()=>{const h=location.hash.slice(1).toLowerCase();if(isAddr(h))openDetail(h,false);else closeDetail()});
+let hiddenAt=0;
+document.addEventListener('visibilitychange',()=>{if(document.hidden)hiddenAt=Date.now();else if(hiddenAt&&Date.now()-hiddenAt>10*60e3){loadLB(false);deepScan()}});
+setNet();
+const h0=location.hash.slice(1).toLowerCase();
+if(isAddr(h0)){try{history.replaceState(null,'',location.pathname+location.search);history.pushState({d:h0},'','#'+h0)}catch(e){}openDetail(h0,false)}
+loadLB(false);
+}
+</script>
+</body>
