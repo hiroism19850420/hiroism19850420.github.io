@@ -169,7 +169,7 @@ const FIELDS=[
  ['minTrades','30日の取引回数の下限（注文の数）','個別確認で数える。2000件以上は上限表示',1],
  ['deepN','個別に確認する人数','上位から順に確認。1人あたり約5〜15秒',1],
  ['topN','平均ポートフォリオに使う人数','確認済みの上位から',1],
- ['maxCoins','平均ポートフォリオの銘柄数の上限','建玉の大きい順にこの数まで。1倍換算はこの銘柄だけで100%に割り直す',1],
+ ['maxCoins','平均ポートフォリオの銘柄数の上限','建玉の大きい順にこの数まで。外した銘柄の分は残した銘柄に割り振る',1],
  ['shortR','市場中立：ショート比率の基準','建玉のうちショートの割合がこれ以上',0.05],
  ['fundR','市場中立：ファンディング比率の基準','受け取ったファンディング÷全期間利益がこれ以上',0.05],
  ['flowR','市場中立：入出金の多さの基準','30日のブリッジ入出金の合計÷口座価値がこれ以上',0.1],
@@ -530,17 +530,17 @@ function renderList(){
  open.forEach(k=>{const x=v.querySelector(`details[data-k="${k}"]`);if(x)x.open=true});
 }
 function portfolio(){
+ // 各人を1倍にそろえて（建玉÷その人の建玉総額）、人数で平均。建玉がない人は現金として数える
  const ppl=VIEW.pass.filter(r=>DEEP[r.a]&&!DEEP[r.a].err).slice(0,S.topN);
- const m=new Map();let gl=0;
- for(const r of ppl){const d=DEEP[r.a],av=r.av;
-  for(const p of d.pos){const e=(p.s<0?-1:1)*p.v/av;const o=m.get(p.c)||{c:p.c,e:0,L:0,Sh:0,u:0};o.e+=e;o.u+=p.u;if(p.s>0)o.L++;else o.Sh++;m.set(p.c,o)}
-  gl+=d.gross/av;
- }
- const N=ppl.length||1;const all=[...m.values()];all.forEach(o=>o.e/=N);
- all.sort((a,b)=>Math.abs(b.e)-Math.abs(a.e));
- const arr=all.slice(0,Math.max(1,S.maxCoins)),cut=all.slice(arr.length);  // 大きい順に上限まで
- const G=arr.reduce((s,o)=>s+Math.abs(o.e),0);arr.forEach(o=>o.w=G>0?o.e/G:0);
- return {ppl,arr,G,avgGross:gl/N,net:arr.reduce((s,o)=>s+o.e,0),u:all.reduce((s,o)=>s+o.u,0),cutN:cut.length,cutE:cut.reduce((s,o)=>s+Math.abs(o.e),0)};
+ const N=ppl.length||1;const m=new Map();let gl=0,flat=0;
+ for(const r of ppl){const d=DEEP[r.a];gl+=d.gross/r.av;if(!(d.gross>0)){flat++;continue}
+  for(const p of d.pos){const x=(p.s<0?-1:1)*p.v/d.gross/N;const o=m.get(p.c)||{c:p.c,w:0,L:0,Sh:0,u:0};o.w+=x;o.u+=p.u;if(p.s>0)o.L++;else o.Sh++;m.set(p.c,o)}}
+ const all=[...m.values()];all.sort((a,b)=>Math.abs(b.w)-Math.abs(a.w));
+ const arr=all.slice(0,Math.max(1,S.maxCoins)),cut=all.slice(arr.length);
+ const Ga=all.reduce((s,o)=>s+Math.abs(o.w),0),Gt=arr.reduce((s,o)=>s+Math.abs(o.w),0),cutW=cut.reduce((s,o)=>s+Math.abs(o.w),0);
+ const k=Gt>0?Ga/Gt:0;arr.forEach(o=>o.w*=k);            // 外した銘柄の分を、残した銘柄に割り振る（現金の割合は変えない）
+ const avgLev=gl/N;arr.forEach(o=>o.e=o.w*avgLev);
+ return {ppl,arr,N,flat,avgLev,inv:Ga,cash:Math.max(0,1-Ga),net:arr.reduce((s,o)=>s+o.w,0),u:all.reduce((s,o)=>s+o.u,0),cutN:cut.length,cutW};
 }
 function renderPort(){
  const v=$('#v-port');
@@ -548,16 +548,18 @@ function renderPort(){
  if(!P.ppl.length){v.innerHTML=`<p class="ld">${SCAN.on?'個別確認の途中です。確認済みの人が出たら表示します。':'確認済みの人がいません。'}</p>`;return}
  const mx=Math.max(...P.arr.map(o=>Math.abs(o.w)),0.0001);
  let h=`<h2>上位${P.ppl.length}人の平均ポートフォリオ</h2>
-<p class="note">各人の銘柄ごとのネット建玉を、その人の口座価値で割って（口座比）、人数で平均。「1倍換算」は、合計を100%にそろえた比率＝資金1ドルをレバレッジ1倍で持つならこの配分、という意味です。%は建玉の大きさで、損益ではありません（向きは「方向」の列）。勝っているかどうかは「含み損益」の列を見てください。</p>
+<p class="note">口座の大きさにもレバレッジにも左右されないように、まず一人ひとりの建玉を「1倍」にそろえ（その人の建玉総額で割る）、それを人数で平均しています。${P.ppl.length}人がそれぞれ ${fPct(1/P.N,false)}ずつの重さです。いま建玉がない人の分は「現金」になります。%は建玉の大きさで、損益ではありません（向きは「方向」の列）。</p>
 <div class="kv">
-<div><small>平均の実質レバレッジ</small><b>${fX(P.avgGross)}</b></div>
-<div><small>全体の向き（1倍換算）</small><b class="${cls(P.net)}">${P.net>0?'ロング寄り ':P.net<0?'ショート寄り ':''}${fPct(Math.abs(P.G>0?P.net/P.G:0),false)}</b></div>
-<div><small>含み損益の合計（${P.ppl.length}人）</small><b class="${cls(P.u)}">${fUsd(P.u,1)}</b></div>
-<div><small>銘柄数</small><b>${P.arr.length}${P.cutN?` <span class="mu">（ほか${P.cutN}を除外）</span>`:''}</b></div></div>
-<div class="scroll"><table><thead><tr><th>銘柄</th><th>方向</th><th>口座比</th><th>1倍換算</th><th>含み損益</th><th style="min-width:110px">ショート ｜ ロング</th><th>L/S人数</th></tr></thead><tbody>`;
+<div><small>全体の向き</small><b class="${cls(P.net)}">${P.net>0?'ロング寄り ':P.net<0?'ショート寄り ':''}${fPct(Math.abs(P.inv>0?P.net/P.inv:0),false)}</b></div>
+<div><small>現金（建玉なし${P.flat}人・打ち消し合い）</small><b>${fPct(P.cash,false)}</b></div>
+<div><small>${P.ppl.length}人の実質レバレッジの平均</small><b>${fX(P.avgLev)}</b></div>
+<div><small>含み損益の合計（${P.ppl.length}人）</small><b class="${cls(P.u)}">${fUsd(P.u,1)}</b></div></div>
+<div class="scroll"><table><thead><tr><th>銘柄</th><th>方向</th><th>1倍の比率</th><th>平均レバで持つと</th><th>含み損益</th><th>L/S人数</th><th style="min-width:110px">ショート ｜ ロング</th></tr></thead><tbody>`;
  h+=P.arr.map(o=>{const w=Math.abs(o.w)/mx*50;const st=o.w>=0?`left:50%;width:${w}%;background:var(--up)`:`left:${50-w}%;width:${w}%;background:var(--dn)`;
-  return `<tr><td>${esc(o.c)}</td><td class="${cls(o.e)}">${o.e>0?'ロング':o.e<0?'ショート':'–'}</td><td class="${cls(o.e)}">${fPct(Math.abs(o.e),false)}</td><td class="${cls(o.w)}"><b>${fPct(Math.abs(o.w),false)}</b></td><td class="${cls(o.u)}">${fUsd(o.u,1)}</td><td><div class="bar"><span class="mid"></span><i style="${st}"></i></div></td><td>${o.L}/${o.Sh}</td></tr>`}).join('');
- h+=`</tbody></table></div>${P.cutN?`<p class="note">建玉の小さい ${P.cutN}銘柄（口座比の合計 ${fPct(P.cutE,false)}）は外し、上の${P.arr.length}銘柄で1倍換算を100%に割り直しています。上限は「設定」で変えられます。</p>`:''}<h3>対象の人</h3>`+P.ppl.map(r=>`<button class="xr" type="button" data-a="${r.a}"><span class="ad">${short(r.a)}</span><span>スコア ${r.sc.v.toFixed(0)} ・ 実質レバ ${fX(r.sc.lev)} ・ 口座 ${fUsd(r.av)}</span></button>`).join('')
+  return `<tr><td>${esc(o.c)}</td><td class="${cls(o.w)}">${o.w>0?'ロング':o.w<0?'ショート':'–'}</td><td class="${cls(o.w)}"><b>${fPct(Math.abs(o.w),false)}</b></td><td>${fPct(Math.abs(o.e),false)}</td><td class="${cls(o.u)}">${fUsd(o.u,1)}</td><td>${o.L}/${o.Sh}</td><td><div class="bar"><span class="mid"></span><i style="${st}"></i></div></td></tr>`}).join('');
+ h+=`<tr><td>現金</td><td></td><td><b>${fPct(P.cash,false)}</b></td><td></td><td></td><td></td><td></td></tr></tbody></table></div>
+<p class="note">「1倍の比率」：資金1ドルをレバレッジ1倍で持つならこの配分（現金を含めて合計100%）。「平均レバで持つと」：同じ配分を${P.ppl.length}人の平均レバレッジ（${fX(P.avgLev)}）で持った場合の、口座価値に対する建玉の大きさ。</p>
+${P.cutN?`<p class="note">建玉の小さい ${P.cutN}銘柄（1倍の比率で合計 ${fPct(P.cutW,false)}）は外し、その分を上の${P.arr.length}銘柄に割り振っています。上限は「設定」で変えられます。</p>`:''}<h3>対象の人（各 ${fPct(1/P.N,false)}）</h3>`+P.ppl.map(r=>{const d=DEEP[r.a];return `<button class="xr" type="button" data-a="${r.a}"><span class="ad">${short(r.a)}</span><span>スコア ${r.sc.v.toFixed(0)} ・ 実質レバ ${fX(r.sc.lev)} ・ ${d.gross>0?d.pos.length+'銘柄':'建玉なし（現金）'}</span></button>`}).join('')
   +'<p class="note">対象は無期限先物の建玉（メイン＋HIP-3の株・指数など）です。現物トークンと Vault は含みません。建玉と含み損益は個別確認の時点（最大30分前）のもので、含み損益は対象の人の合計（ドル）です。</p>';
  v.innerHTML=h;
 }
@@ -607,7 +609,7 @@ function maxDD(a){let pk=-Infinity,dd=0;for(const x of a){pk=Math.max(pk,x);dd=M
 function renderDemo(){
  const v=$('#v-demo');
  const key=DEMO?String(DEMO_T):'none:'+!!DEMO_ERR;if(v.dataset.k===key)return;v.dataset.k=key;
- const intro=`<h2>平均ポートフォリオのデモトレード</h2><p class="note">毎日 日本時間 0:00 に、上位10人の平均ポートフォリオ（建玉の大きい順に10銘柄）を組み直したら（リバランス）どうなるかを、実際のお金を使わずに記録します。組み替えは最大30回。手数料0.045%とファンディングを入れて計算します。</p>`;
+ const intro=`<h2>平均ポートフォリオのデモトレード</h2><p class="note">毎日 日本時間 0:00 に、上位10人の平均ポートフォリオ（一人ひとりを1倍にそろえて平均。建玉の大きい順に10銘柄。建玉がない人の分は現金）を組み直したら（リバランス）どうなるかを、実際のお金を使わずに記録します。組み替えは最大30回。手数料0.045%とファンディングを入れて計算します。</p>`;
  if(!DEMO){v.innerHTML=intro+`<p class="ld">${DEMO_ERR?esc(explain(DEMO_ERR)):'読み込み中…'}</p>`;return}
  const R=Array.isArray(DEMO.runs)?DEMO.runs:[],cfg=DEMO.cfg||{},MAXR=cfg.maxRebal||30;
  if(!R.length){v.innerHTML=intro+'<p class="ld">まだ始まっていません。最初の組み立ては次の日本時間 0:00 です（GitHubの混み具合で数分〜数十分遅れることがあります）。</p>';return}
@@ -617,7 +619,7 @@ function renderDemo(){
  let h=intro+`<p class="note"><b class="${DEMO.done?'':'up'}">${st}</b> ・ 最終更新 ${fT(last.t)}</p>
 <div class="kv">
 <div><small>1倍で持った場合</small><b class="${cls(last.nav1-1)}">${fPct(last.nav1-1)}</b></div>
-<div><small>同じ大きさ（口座比そのまま）</small><b class="${cls(last.navE-1)}">${fPct(last.navE-1)}</b></div>
+<div><small>同じ大きさ（10人の平均レバ）</small><b class="${cls(last.navE-1)}">${fPct(last.navE-1)}</b></div>
 <div><small>経過</small><b>${days}日</b></div>
 <div><small>最大の下落（1倍 / 同じ大きさ）</small><b>${fPct(maxDD(n1),false).replace('−','')} / ${fPct(maxDD(nE),false).replace('−','')}</b></div></div>
 <div class="lg"><span><i style="background:var(--s1)"></i>1倍で持った場合</span><span><i style="background:var(--s2)"></i>同じ大きさ（上位10人の平均レバ）</span></div>
@@ -632,7 +634,7 @@ function renderDemo(){
  const W=Object.entries(last.w||{});
  if(W.length){const E=last.E||{};
   h+=`<h3>いまの中身（${fT(last.t)} に組み替え）</h3><div class="kv"><div><small>同じ大きさのレバレッジ</small><b>${fX(last.G)}</b></div><div><small>上位10人の実質レバの平均</small><b>${fX(last.lev)}</b></div></div>
-<div class="scroll"><table><thead><tr><th>銘柄</th><th>方向</th><th>1倍の比率</th><th>口座比</th></tr></thead><tbody>${W.slice(0,25).map(([c,x])=>`<tr><td>${esc(c)}</td><td class="${cls(x)}">${x>0?'ロング':'ショート'}</td><td class="${cls(x)}"><b>${fPct(Math.abs(x),false)}</b></td><td>${fPct(Math.abs(E[c]||0),false)}</td></tr>`).join('')}</tbody></table></div>`;
+<p class="note">現金 ${fPct(Math.max(0,1-W.reduce((a,[,x])=>a+Math.abs(x),0)),false)}（1倍の場合）</p><div class="scroll"><table><thead><tr><th>銘柄</th><th>方向</th><th>1倍の比率</th><th>平均レバで持つと</th></tr></thead><tbody>${W.slice(0,25).map(([c,x])=>`<tr><td>${esc(c)}</td><td class="${cls(x)}">${x>0?'ロング':'ショート'}</td><td class="${cls(x)}"><b>${fPct(Math.abs(x),false)}</b></td><td>${fPct(Math.abs(E[c]||0),false)}</td></tr>`).join('')}</tbody></table></div>`;
   if(W.length>25)h+=`<p class="note">ほか ${W.length-25}銘柄</p>`;
  }else if(!DEMO.done)h+='<p class="note">いまはノーポジションです。</p>';
  if((last.ppl||[]).length)h+=`<h3>選ばれた人（${fT(last.t)}）</h3>`+last.ppl.map(p=>`<button class="xr" type="button" data-a="${esc(p.a)}"><span class="ad">${short(p.a)}</span><span>スコア ${esc(p.sc)} ・ 実質レバ ${fX(num(p.lev))} ・ 口座 ${fUsd(num(p.av))}</span></button>`).join('');
