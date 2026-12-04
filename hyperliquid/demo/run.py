@@ -11,6 +11,7 @@
   「同じ大きさ」：口座比そのまま（上位10人の平均と同じレバレッジ）で持つ
 - 手数料は売買した額 × 0.045%（テイカーの基本料率）。スリッページは入れない
 - 価格は仲値（allMids）。ファンディングは1時間ごとの率の合計 × 建玉
+- 銘柄は建玉の大きい順に10個まで（1倍換算はその10銘柄で100%に割り直す）
 - 最初の組み立てを含めて組み替えは最大30回。31回目の実行で最終評価して終了
 
 使い方: python3 run.py [--dry]   （--dry は保存しない）
@@ -24,7 +25,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 STATE = os.path.join(HERE, 'state.json')
 DAY = 86400000
 # index.html の初期値と同じ
-CFG = dict(minAV=50000, maxTurn=100, minTurn=1, noTrade=10, allPos=True, minTrades=30, deepN=20, topN=10,
+CFG = dict(minAV=50000, maxTurn=100, minTurn=1, noTrade=10, allPos=True, minTrades=30, deepN=20, topN=10, maxCoins=10,
            shortR=0.7, fundR=0.3, flowR=1, fee=0.00045, maxRebal=30, budget=1000)
 KNOWN = {'0xb83de012dba672c76a7dbbbf3e459cb59d7d6e36': 'Abraxas Capital',
          '0x5b5d51203a0f9079f8aeb098a6523a13f298c060': 'Abraxas Capital'}
@@ -272,7 +273,11 @@ def portfolio(ppl):
     N = max(len(ppl), 1)
     E = {c: v / N for c, v in E.items() if v}
     G = sum(abs(v) for v in E.values())
-    w = {c: v / G for c, v in E.items()} if G > 0 else {}
+    # 建玉の大きい順に maxCoins 銘柄まで。全体の大きさ G はそのままで割り直す
+    top = sorted(E.items(), key=lambda kv: -abs(kv[1]))[:CFG['maxCoins']]
+    Gt = sum(abs(v) for _, v in top)
+    w = {c: v / Gt for c, v in top} if Gt > 0 else {}
+    E = {c: x * G for c, x in w.items()}
     lev = sum(d['gross'] / r['av'] for _, r, d in ppl) / N
     return E, w, G, lev
 
