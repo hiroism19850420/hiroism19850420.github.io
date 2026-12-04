@@ -159,7 +159,7 @@ const EXPL_URL='https://rpc.hyperliquid.xyz/explorer';
 // 外部でヘッジしていた既知のアドレス（片側だけ真似すると別の勝負になる）
 const KNOWN={'0xb83de012dba672c76a7dbbbf3e459cb59d7d6e36':'Abraxas Capital','0x5b5d51203a0f9079f8aeb098a6523a13f298c060':'Abraxas Capital'};
 const DAY=864e5, DEEP_TTL=30*60e3, LIST_STEP=50;
-const DEF={minAV:50000,maxTurn:100,minTurn:1,noTrade:10,allPos:true,minTrades:30,deepN:20,topN:10,shortR:0.7,fundR:0.3,flowR:1,budget:800,proxy:''};
+const DEF={minAV:50000,maxTurn:100,minTurn:1,noTrade:10,allPos:true,minTrades:30,deepN:20,topN:10,maxCoins:10,shortR:0.7,fundR:0.3,flowR:1,budget:800,proxy:''};
 const FIELDS=[
  ['minAV','口座価値の下限（USD）','これ未満は「口座が空」。利益を引き出し済みの人を外す',1000],
  ['maxTurn','30日回転率の上限（倍）','30日取引量÷口座価値がこれより大きいと「業者タイプ」',1],
@@ -169,6 +169,7 @@ const FIELDS=[
  ['minTrades','30日の取引回数の下限（注文の数）','個別確認で数える。2000件以上は上限表示',1],
  ['deepN','個別に確認する人数','上位から順に確認。1人あたり約5〜15秒',1],
  ['topN','平均ポートフォリオに使う人数','確認済みの上位から',1],
+ ['maxCoins','平均ポートフォリオの銘柄数の上限','建玉の大きい順にこの数まで。1倍換算はこの銘柄だけで100%に割り直す',1],
  ['shortR','市場中立：ショート比率の基準','建玉のうちショートの割合がこれ以上',0.05],
  ['fundR','市場中立：ファンディング比率の基準','受け取ったファンディング÷全期間利益がこれ以上',0.05],
  ['flowR','市場中立：入出金の多さの基準','30日のブリッジ入出金の合計÷口座価値がこれ以上',0.1],
@@ -535,10 +536,11 @@ function portfolio(){
   for(const p of d.pos){const e=(p.s<0?-1:1)*p.v/av;const o=m.get(p.c)||{c:p.c,e:0,L:0,Sh:0,u:0};o.e+=e;o.u+=p.u;if(p.s>0)o.L++;else o.Sh++;m.set(p.c,o)}
   gl+=d.gross/av;
  }
- const N=ppl.length||1;const arr=[...m.values()];arr.forEach(o=>o.e/=N);
+ const N=ppl.length||1;const all=[...m.values()];all.forEach(o=>o.e/=N);
+ all.sort((a,b)=>Math.abs(b.e)-Math.abs(a.e));
+ const arr=all.slice(0,Math.max(1,S.maxCoins)),cut=all.slice(arr.length);  // 大きい順に上限まで
  const G=arr.reduce((s,o)=>s+Math.abs(o.e),0);arr.forEach(o=>o.w=G>0?o.e/G:0);
- arr.sort((a,b)=>Math.abs(b.e)-Math.abs(a.e));
- return {ppl,arr,G,avgGross:gl/N,net:arr.reduce((s,o)=>s+o.e,0),u:arr.reduce((s,o)=>s+o.u,0)};
+ return {ppl,arr,G,avgGross:gl/N,net:arr.reduce((s,o)=>s+o.e,0),u:all.reduce((s,o)=>s+o.u,0),cutN:cut.length,cutE:cut.reduce((s,o)=>s+Math.abs(o.e),0)};
 }
 function renderPort(){
  const v=$('#v-port');
@@ -551,11 +553,11 @@ function renderPort(){
 <div><small>平均の実質レバレッジ</small><b>${fX(P.avgGross)}</b></div>
 <div><small>全体の向き（1倍換算）</small><b class="${cls(P.net)}">${P.net>0?'ロング寄り ':P.net<0?'ショート寄り ':''}${fPct(Math.abs(P.G>0?P.net/P.G:0),false)}</b></div>
 <div><small>含み損益の合計（${P.ppl.length}人）</small><b class="${cls(P.u)}">${fUsd(P.u,1)}</b></div>
-<div><small>銘柄数</small><b>${P.arr.length}</b></div></div>
+<div><small>銘柄数</small><b>${P.arr.length}${P.cutN?` <span class="mu">（ほか${P.cutN}を除外）</span>`:''}</b></div></div>
 <div class="scroll"><table><thead><tr><th>銘柄</th><th>方向</th><th>口座比</th><th>1倍換算</th><th>含み損益</th><th style="min-width:110px">ショート ｜ ロング</th><th>L/S人数</th></tr></thead><tbody>`;
  h+=P.arr.map(o=>{const w=Math.abs(o.w)/mx*50;const st=o.w>=0?`left:50%;width:${w}%;background:var(--up)`:`left:${50-w}%;width:${w}%;background:var(--dn)`;
   return `<tr><td>${esc(o.c)}</td><td class="${cls(o.e)}">${o.e>0?'ロング':o.e<0?'ショート':'–'}</td><td class="${cls(o.e)}">${fPct(Math.abs(o.e),false)}</td><td class="${cls(o.w)}"><b>${fPct(Math.abs(o.w),false)}</b></td><td class="${cls(o.u)}">${fUsd(o.u,1)}</td><td><div class="bar"><span class="mid"></span><i style="${st}"></i></div></td><td>${o.L}/${o.Sh}</td></tr>`}).join('');
- h+=`</tbody></table></div><h3>対象の人</h3>`+P.ppl.map(r=>`<button class="xr" type="button" data-a="${r.a}"><span class="ad">${short(r.a)}</span><span>スコア ${r.sc.v.toFixed(0)} ・ 実質レバ ${fX(r.sc.lev)} ・ 口座 ${fUsd(r.av)}</span></button>`).join('')
+ h+=`</tbody></table></div>${P.cutN?`<p class="note">建玉の小さい ${P.cutN}銘柄（口座比の合計 ${fPct(P.cutE,false)}）は外し、上の${P.arr.length}銘柄で1倍換算を100%に割り直しています。上限は「設定」で変えられます。</p>`:''}<h3>対象の人</h3>`+P.ppl.map(r=>`<button class="xr" type="button" data-a="${r.a}"><span class="ad">${short(r.a)}</span><span>スコア ${r.sc.v.toFixed(0)} ・ 実質レバ ${fX(r.sc.lev)} ・ 口座 ${fUsd(r.av)}</span></button>`).join('')
   +'<p class="note">対象は無期限先物の建玉（メイン＋HIP-3の株・指数など）です。現物トークンと Vault は含みません。建玉と含み損益は個別確認の時点（最大30分前）のもので、含み損益は対象の人の合計（ドル）です。</p>';
  v.innerHTML=h;
 }
@@ -605,7 +607,7 @@ function maxDD(a){let pk=-Infinity,dd=0;for(const x of a){pk=Math.max(pk,x);dd=M
 function renderDemo(){
  const v=$('#v-demo');
  const key=DEMO?String(DEMO_T):'none:'+!!DEMO_ERR;if(v.dataset.k===key)return;v.dataset.k=key;
- const intro=`<h2>平均ポートフォリオのデモトレード</h2><p class="note">毎日 日本時間 0:00 に、上位10人の平均ポートフォリオを組み直したら（リバランス）どうなるかを、実際のお金を使わずに記録します。組み替えは最大30回。手数料0.045%とファンディングを入れて計算します。</p>`;
+ const intro=`<h2>平均ポートフォリオのデモトレード</h2><p class="note">毎日 日本時間 0:00 に、上位10人の平均ポートフォリオ（建玉の大きい順に10銘柄）を組み直したら（リバランス）どうなるかを、実際のお金を使わずに記録します。組み替えは最大30回。手数料0.045%とファンディングを入れて計算します。</p>`;
  if(!DEMO){v.innerHTML=intro+`<p class="ld">${DEMO_ERR?esc(explain(DEMO_ERR)):'読み込み中…'}</p>`;return}
  const R=Array.isArray(DEMO.runs)?DEMO.runs:[],cfg=DEMO.cfg||{},MAXR=cfg.maxRebal||30;
  if(!R.length){v.innerHTML=intro+'<p class="ld">まだ始まっていません。最初の組み立ては次の日本時間 0:00 です（GitHubの混み具合で数分〜数十分遅れることがあります）。</p>';return}
