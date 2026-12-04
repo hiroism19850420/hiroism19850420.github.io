@@ -1,0 +1,36 @@
+# Hyperliquid 平均ポートフォリオのデモトレード
+# 毎日 日本時間 0:00（UTC 15:00）に hyperliquid/demo/run.py を実行し、結果を state.json に保存する。
+# 30回組み替えたら、次の実行で最終評価して止まる（state.json の done が true になる）。
+name: hyperliquid-demo
+on:
+  schedule:
+    - cron: '0 15 * * *'
+  workflow_dispatch:
+    inputs:
+      dry:
+        description: 'テスト（保存しない）'
+        type: boolean
+        default: true
+permissions:
+  contents: write
+concurrency:
+  group: hyperliquid-demo
+  cancel-in-progress: false
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run demo
+        run: python3 hyperliquid/demo/run.py ${{ (github.event_name == 'workflow_dispatch' && inputs.dry) && '--dry' || '' }}
+      - name: Save result
+        if: github.event_name == 'schedule' || !inputs.dry
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add hyperliquid/demo/state.json
+          if git diff --cached --quiet; then echo "no change"; exit 0; fi
+          git commit -m "hyperliquid demo: daily run"
+          for i in 1 2 3; do git pull --rebase origin main && git push origin HEAD:main && exit 0; sleep 5; done
+          exit 1

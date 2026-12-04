@@ -7,7 +7,7 @@
 <meta name="robots" content="noindex">
 <title>HL トレーダー分析</title>
 <style>
-:root{color-scheme:dark;--bg:#0b0f14;--pn:#121922;--pn2:#18212c;--ln:#243140;--ink:#e6edf3;--mu:#8b98a5;--ac:#b8f5d0;--up:#7ee2a8;--dn:#ff7b6b;--wa:#f2c46d}
+:root{color-scheme:dark;--s1:#338ced;--s2:#e76624;--bg:#0b0f14;--pn:#121922;--pn2:#18212c;--ln:#243140;--ink:#e6edf3;--mu:#8b98a5;--ac:#b8f5d0;--up:#7ee2a8;--dn:#ff7b6b;--wa:#f2c46d}
 *{box-sizing:border-box;min-width:0}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif;overflow-x:clip;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
@@ -31,7 +31,7 @@ h1 b{color:var(--ac)}
 @keyframes ind{from{margin-left:-30%}to{margin-left:100%}}
 @media (prefers-reduced-motion:reduce){.pg>i{transition:none}.pg.ind>i{animation:none;width:100%;opacity:.5}}
 .tabs{display:flex;gap:4px;padding-bottom:8px}
-.tab{flex:1 1 auto;padding:0 10px;white-space:nowrap;min-height:40px;border:1px solid var(--ln);background:transparent;border-radius:10px;color:var(--mu);font-size:14px}
+.tab{flex:1 1 auto;padding:0 8px;white-space:nowrap;min-height:40px;border:1px solid var(--ln);background:transparent;border-radius:10px;color:var(--mu);font-size:14px}
 .tab.on{background:var(--pn2);color:var(--ink);border-color:var(--ac)}
 .err{margin:10px 0;padding:10px 12px;border:1px solid var(--dn);background:rgba(255,123,107,.08);border-radius:10px;font-size:13px;white-space:pre-wrap}
 .err b{color:var(--dn)}
@@ -102,6 +102,16 @@ a{color:var(--ac)}
 footer{margin:24px 0 40px;padding-top:12px;border-top:1px solid var(--ln);font-size:12px;color:var(--mu)}
 footer p{margin:4px 0}
 .more{width:100%;margin:4px 0 12px}
+.fig{position:relative;height:250px;margin:8px 0 4px;touch-action:pan-y}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.fig text{font-size:11px;fill:var(--mu);font-variant-numeric:tabular-nums}
+.fig .gl{stroke:var(--ln);stroke-width:1}
+.fig .z{stroke:var(--mu);stroke-width:1}
+.tip{position:absolute;top:6px;pointer-events:none;background:var(--pn2);border:1px solid var(--ln);border-radius:8px;padding:6px 8px;font-size:12px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.tip[hidden]{display:none}
+.tip i{display:inline-block;width:12px;height:2px;vertical-align:middle;margin-right:6px}
+.lg{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12px;color:var(--mu)}
+.lg i{display:inline-block;width:14px;height:2px;vertical-align:middle;margin-right:6px}
 @media (max-width:699px){.hide-sm{display:none}}
 @media (min-width:700px){.mt{grid-template-columns:repeat(6,minmax(0,1fr))}.kv{grid-template-columns:repeat(4,minmax(0,1fr))}.sum{grid-template-columns:repeat(4,minmax(0,1fr))}}
 </style>
@@ -119,6 +129,7 @@ footer p{margin:4px 0}
     <nav class="tabs">
       <button class="tab on" type="button" data-v="list">一覧</button>
       <button class="tab" type="button" data-v="port">平均ポートフォリオ</button>
+      <button class="tab" type="button" data-v="demo">デモ</button>
       <button class="tab" type="button" data-v="set">設定</button>
     </nav>
   </div>
@@ -128,6 +139,7 @@ footer p{margin:4px 0}
   <div id="err"></div>
   <section id="v-list"><p class="ld">データを読み込んでいます…（約40MB。Wi-Fi推奨）</p></section>
   <section id="v-port" hidden></section>
+  <section id="v-demo" hidden></section>
   <section id="v-set" hidden></section>
   <footer>
     <p>過去の成績は将来を保証しません。</p>
@@ -381,8 +393,13 @@ async function dexes(prio){
  return DEXS;
 }
 // 建玉：全DEXの clearinghouseState ＋ 現物の残高（統合口座では証拠金が現物側にある）
-async function fetchState(a,prio){
- const ds=await dexes(prio);
+async function fetchState(a,prio,quick){
+ let ds=await dexes(prio);
+ if(quick){ // 直近2時間のファンディング記録に出てくるDEXだけ見る（建玉があれば毎時記録が出る）
+  const h=await api({type:'userFunding',user:a,startTime:Date.now()-2*3600e3},{prio,w:20,per:20});
+  const set=new Set(['']);for(const x of Array.isArray(h)?h:[]){const c=String((x&&x.delta&&x.delta.coin)||'');if(c.includes(':'))set.add(c.split(':')[0])}
+  ds=ds.filter(d=>set.has(d));
+ }
  const parts=await Promise.all(ds.map(dx=>dx?api({type:'clearinghouseState',user:a,dex:dx},{prio,w:2}).catch(()=>null):api({type:'clearinghouseState',user:a},{prio,w:2})));
  const sp=await api({type:'spotClearinghouseState',user:a},{prio,w:2}).catch(()=>null);
  return sumState(parts,sp);
@@ -403,7 +420,7 @@ function sumState(parts,sp){
 }
 async function fetchDeep(a){
  const st=Date.now()-30*DAY;
- const cs=await fetchState(a,1);
+ const cs=await fetchState(a,1,true);
  const fills=await api({type:'userFillsByTime',user:a,startTime:st,aggregateByTime:true},{w:20,per:20});
  const led=await api({type:'userNonFundingLedgerUpdates',user:a,startTime:st},{w:20});
  return Object.assign({t:Date.now()},cs,sumFills(fills),sumLed(led,a));
@@ -570,7 +587,86 @@ function onSet(e){
  store.set('set',S);clearTimeout(setT);setT=setTimeout(()=>{analyze();render();deepScan()},500);
 }
 function render(){
- if(TAB==='list')renderList();else if(TAB==='port')renderPort();else renderSet();
+ if(TAB==='list')renderList();else if(TAB==='port')renderPort();else if(TAB==='demo')renderDemo();else renderSet();
+}
+
+/* ---------- デモトレード（GitHub Actions が毎日 0:00 に state.json を更新） ---------- */
+const DEMO_URLS=['https://raw.githubusercontent.com/hiroism19850420/hiroism19850420.github.io/main/hyperliquid/demo/state.json','./demo/state.json'];
+let DEMO=null,DEMO_ERR=null,DEMO_T=0,DEMO_RO=null;
+async function loadDemo(){
+ if(DEMO&&Date.now()-DEMO_T<5*60e3)return;
+ for(const u of DEMO_URLS){
+  try{const r=await fetch(u+(u.startsWith('http')?'?t='+Date.now():''),{cache:'no-store'});if(!r.ok)continue;DEMO=await r.json();DEMO_ERR=null;DEMO_T=Date.now();return}
+  catch(e){DEMO_ERR=e}
+ }
+ if(!DEMO)DEMO_ERR=DEMO_ERR||new Error('デモのデータがまだありません');
+}
+function maxDD(a){let pk=-Infinity,dd=0;for(const x of a){pk=Math.max(pk,x);dd=Math.min(dd,x/pk-1)}return dd}
+function renderDemo(){
+ const v=$('#v-demo');
+ const key=DEMO?String(DEMO_T):'none:'+!!DEMO_ERR;if(v.dataset.k===key)return;v.dataset.k=key;
+ const intro=`<h2>平均ポートフォリオのデモトレード</h2><p class="note">毎日 日本時間 0:00 に、上位10人の平均ポートフォリオを組み直したら（リバランス）どうなるかを、実際のお金を使わずに記録します。組み替えは最大30回。手数料0.045%とファンディングを入れて計算します。</p>`;
+ if(!DEMO){v.innerHTML=intro+`<p class="ld">${DEMO_ERR?esc(explain(DEMO_ERR)):'読み込み中…'}</p>`;return}
+ const R=Array.isArray(DEMO.runs)?DEMO.runs:[],cfg=DEMO.cfg||{},MAXR=cfg.maxRebal||30;
+ if(!R.length){v.innerHTML=intro+'<p class="ld">まだ始まっていません。最初の組み立ては次の日本時間 0:00 です（GitHubの混み具合で数分〜数十分遅れることがあります）。</p>';return}
+ const last=R[R.length-1],reb=R.filter(r=>r.w&&Object.keys(r.w).length).length;
+ const n1=R.map(r=>r.nav1),nE=R.map(r=>r.navE),days=Math.round((last.t-R[0].t)/DAY);
+ const st=DEMO.done?`終了しました（${fD(R[0].t)}〜${fD(last.t)}）`:`実行中：組み替え ${reb}/${MAXR}回 ・ 次は日本時間 0:00`;
+ let h=intro+`<p class="note"><b class="${DEMO.done?'':'up'}">${st}</b> ・ 最終更新 ${fT(last.t)}</p>
+<div class="kv">
+<div><small>1倍で持った場合</small><b class="${cls(last.nav1-1)}">${fPct(last.nav1-1)}</b></div>
+<div><small>同じ大きさ（口座比そのまま）</small><b class="${cls(last.navE-1)}">${fPct(last.navE-1)}</b></div>
+<div><small>経過</small><b>${days}日</b></div>
+<div><small>最大の下落（1倍 / 同じ大きさ）</small><b>${fPct(maxDD(n1),false).replace('−','')} / ${fPct(maxDD(nE),false).replace('−','')}</b></div></div>
+<div class="lg"><span><i style="background:var(--s1)"></i>1倍で持った場合</span><span><i style="background:var(--s2)"></i>同じ大きさ（上位10人の平均レバ）</span></div>
+<div class="fig" id="dfig"><svg id="dsvg" role="img" aria-label="デモトレードの累計リターン"></svg><div class="tip" id="dtip" hidden></div></div>
+<p class="note">横軸は開始からの日数（0〜30日）、縦軸は累計リターン。指でなぞると各日の値が出ます。</p>`;
+ // 毎日の結果
+ const rows=R.map((r,i)=>{const p=i?R[i-1]:null;const d1=p?r.nav1/p.nav1-1:r.nav1-1,dE=p&&p.navE>0?r.navE/p.navE-1:r.navE-1;
+  return `<tr><td>${fT(r.t)}</td><td>${i?i+'日目':'開始'}</td><td class="${cls(d1)}">${fPct(d1)}</td><td class="${cls(r.nav1-1)}">${fPct(r.nav1-1)}</td><td class="${cls(dE)}">${fPct(dE)}</td><td class="${cls(r.navE-1)}">${fPct(r.navE-1)}</td><td class="${cls(r.f1||0)}">${r.f1!=null?fPct(r.f1):''}</td><td>${fPct(-(r.fee1||0))}</td><td>${Object.keys(r.w||{}).length}</td><td class="l wr">${(r.notes||[]).map(esc).join(' / ')}</td></tr>`}).reverse();
+ h+=`<h3>毎日の結果</h3><div class="scroll"><table><thead><tr><th>日時</th><th></th><th>1倍 日次</th><th>1倍 累計</th><th>同じ大きさ 日次</th><th>累計</th><th>うちFunding</th><th>手数料</th><th>銘柄数</th><th>メモ</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>
+<p class="note">「日次」はその日の0:00から次の0:00まで。Funding と手数料は1倍の場合の値です。</p>`;
+ // 今の中身
+ const W=Object.entries(last.w||{});
+ if(W.length){const E=last.E||{};
+  h+=`<h3>いまの中身（${fT(last.t)} に組み替え）</h3><div class="kv"><div><small>同じ大きさのレバレッジ</small><b>${fX(last.G)}</b></div><div><small>上位10人の実質レバの平均</small><b>${fX(last.lev)}</b></div></div>
+<div class="scroll"><table><thead><tr><th>銘柄</th><th>方向</th><th>1倍の比率</th><th>口座比</th></tr></thead><tbody>${W.slice(0,25).map(([c,x])=>`<tr><td>${esc(c)}</td><td class="${cls(x)}">${x>0?'ロング':'ショート'}</td><td class="${cls(x)}"><b>${fPct(Math.abs(x),false)}</b></td><td>${fPct(Math.abs(E[c]||0),false)}</td></tr>`).join('')}</tbody></table></div>`;
+  if(W.length>25)h+=`<p class="note">ほか ${W.length-25}銘柄</p>`;
+ }else if(!DEMO.done)h+='<p class="note">いまはノーポジションです。</p>';
+ if((last.ppl||[]).length)h+=`<h3>選ばれた人（${fT(last.t)}）</h3>`+last.ppl.map(p=>`<button class="xr" type="button" data-a="${esc(p.a)}"><span class="ad">${short(p.a)}</span><span>スコア ${esc(p.sc)} ・ 実質レバ ${fX(num(p.lev))} ・ 口座 ${fUsd(num(p.av))}</span></button>`).join('');
+ h+=`<p class="note">計算の前提：価格は仲値で売買できたとする（スリッページなし）。手数料は売買額の0.045%。ファンディングは1時間ごとの率の合計×建玉。清算は毎日0:00の時点でしか判定しません（日中の急変で本当なら清算されている場合も、ここでは続きます）。実行はGitHub Actionsで、時刻は数分〜数十分遅れることがあります。</p>`;
+ v.innerHTML=h;
+ const box=$('#dfig');if(DEMO_RO)DEMO_RO.disconnect();DEMO_RO=new ResizeObserver(drawDemo);DEMO_RO.observe(box);
+}
+function drawDemo(){
+ const box=$('#dfig'),svg=$('#dsvg'),tip=$('#dtip');if(!box||!DEMO)return;
+ const R=DEMO.runs||[],W=box.clientWidth,H=box.clientHeight;if(!R.length||W<50)return;
+ const t0=R[0].t,dx=r=>(r.t-t0)/DAY;
+ const S=[{k:'nav1',c:'var(--s1)',n:'1倍'},{k:'navE',c:'var(--s2)',n:'同じ大きさ'}];
+ let lo=0,hi=0;for(const r of R)for(const s of S){lo=Math.min(lo,r[s.k]-1);hi=Math.max(hi,r[s.k]-1)}
+ if(hi-lo<0.04){const m=(hi+lo)/2;hi=m+0.02;lo=m-0.02}
+ const step=[0.005,0.01,0.02,0.05,0.1,0.2,0.5,1].find(x=>(hi-lo)/x<=5)||1;
+ lo=Math.floor(lo/step)*step;hi=Math.ceil(hi/step)*step;
+ const P={l:44,r:W<520?12:70,t:10,b:22},xmax=Math.max(30,dx(R[R.length-1]));
+ const X=d=>P.l+(W-P.l-P.r)*d/xmax,Y=v=>P.t+(H-P.t-P.b)*(hi-v)/(hi-lo);
+ let g='';
+ for(let v=lo;v<=hi+1e-9;v+=step){const y=Y(v).toFixed(1);g+=`<line class="${Math.abs(v)<1e-9?'z':'gl'}" x1="${P.l}" x2="${W-P.r}" y1="${y}" y2="${y}"/><text x="${P.l-6}" y="${(+y+4).toFixed(1)}" text-anchor="end">${fPct(v)}</text>`}
+ for(const d of [0,10,20,30])g+=`<text x="${X(d).toFixed(1)}" y="${H-6}" text-anchor="middle">${d}日</text>`;
+ for(const s of S){const pts=R.map(r=>`${X(dx(r)).toFixed(1)},${Y(r[s.k]-1).toFixed(1)}`);
+  g+=pts.length>1?`<polyline points="${pts.join(' ')}" fill="none" stroke="${s.c}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`:'';
+  const lr=R[R.length-1];g+=`<circle cx="${X(dx(lr)).toFixed(1)}" cy="${Y(lr[s.k]-1).toFixed(1)}" r="4" fill="${s.c}" stroke="var(--bg)" stroke-width="2"/>`;
+  if(W>=520)g+=`<text x="${(X(dx(lr))+8).toFixed(1)}" y="${(Y(lr[s.k]-1)+4).toFixed(1)}" style="fill:var(--ink)">${s.n} ${fPct(lr[s.k]-1)}</text>`;
+ }
+ g+=`<line id="dch" class="z" x1="0" x2="0" y1="${P.t}" y2="${H-P.b}" style="display:none"/><rect id="dhit" x="${P.l}" y="0" width="${W-P.l-P.r}" height="${H}" fill="transparent"/>`;
+ svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.innerHTML=g;
+ const hit=svg.querySelector('#dhit'),ch=svg.querySelector('#dch');
+ const show=e=>{const b=svg.getBoundingClientRect(),x=e.clientX-b.left;let bi=0,bd=Infinity;R.forEach((r,i)=>{const d=Math.abs(X(dx(r))-x);if(d<bd){bd=d;bi=i}});
+  const r=R[bi],cx=X(dx(r));ch.setAttribute('x1',cx);ch.setAttribute('x2',cx);ch.style.display='';
+  tip.textContent='';const hd=document.createElement('div');hd.className='mu';hd.textContent=`${fT(r.t)}（${bi?bi+'日目':'開始'}）`;tip.appendChild(hd);
+  for(const s of S){const row=document.createElement('div'),k=document.createElement('i'),bv=document.createElement('b');k.style.background=s.c;bv.textContent=fPct(r[s.k]-1);row.append(k,bv,document.createTextNode(' '+s.n));tip.appendChild(row)}
+  tip.hidden=false;const tw=tip.offsetWidth;tip.style.left=Math.max(0,Math.min(W-tw,cx+10>W-tw?cx-tw-10:cx+10))+'px'};
+ hit.addEventListener('pointermove',show);hit.addEventListener('pointerdown',show);
+ hit.addEventListener('pointerleave',()=>{tip.hidden=true;ch.style.display='none'});
 }
 
 /* ---------- 詳細 ---------- */
@@ -679,7 +775,7 @@ function fundHtml(U){
 /* ---------- 操作 ---------- */
 document.addEventListener('click',e=>{
  const b=e.target.closest('[data-a]');if(b){e.preventDefault();openDetail(b.dataset.a);return}
- const t=e.target.closest('.tab');if(t){TAB=t.dataset.v;document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x===t));['list','port','set'].forEach(k=>$('#v-'+k).hidden=k!==TAB);render();window.scrollTo(0,0);return}
+ const t=e.target.closest('.tab');if(t){TAB=t.dataset.v;document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x===t));['list','port','demo','set'].forEach(k=>$('#v-'+k).hidden=k!==TAB);render();if(TAB==='demo')loadDemo().then(()=>{if(TAB==='demo')renderDemo()});window.scrollTo(0,0);return}
  const id=e.target.id;
  if(id==='more'){SHOWN+=LIST_STEP;renderList()}
  else if(id==='reload')loadLB(true);
