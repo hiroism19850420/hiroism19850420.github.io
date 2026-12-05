@@ -110,6 +110,7 @@ footer p{margin:4px 0}
 .tip{position:absolute;top:6px;pointer-events:none;background:var(--pn2);border:1px solid var(--ln);border-radius:8px;padding:6px 8px;font-size:12px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .tip[hidden]{display:none}
 .tip i{display:inline-block;width:12px;height:2px;vertical-align:middle;margin-right:6px}
+.mixg{display:grid;grid-template-columns:5.5em repeat(4,1fr);gap:4px;align-items:center;font-size:13px;margin:8px 0}.mixg b{font-weight:500;color:var(--mu);text-align:center}.mixg b.l{text-align:left}.mixb{min-height:36px;border:1px solid var(--ln);background:transparent;border-radius:8px;color:var(--mu);font-size:14px}.mixb.on{background:var(--pn2);font-weight:700}.mixb:disabled{opacity:.3}
 .lg{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12px;color:var(--mu)}
 .lg i{display:inline-block;width:14px;height:2px;vertical-align:middle;margin-right:6px}
 @media (max-width:699px){.hide-sm{display:none}}
@@ -596,44 +597,55 @@ function render(){
  if(TAB==='list')renderList();else if(TAB==='port')renderPort();else if(TAB==='demo')renderDemo();else if(TAB==='cyc')renderCyc();else renderSet();
 }
 
-/* ---------- BTC の4年サイクル（半減期を0日目・その日の値段を1倍にそろえて重ねる。ログ） ---------- */
+/* ---------- 4年サイクル（BTC の半減期を0日目・その日の値段を1倍にそろえて重ねる。ログ） ---------- */
 const CYCS=[{n:'2012〜',h:'2012-11-28',c:'var(--s4)'},{n:'2016〜',h:'2016-07-09',c:'var(--s1)'},{n:'2020〜',h:'2020-05-11',c:'var(--s2)'},{n:'2024〜',h:'2024-04-20',c:'var(--s3)'}];
-let CYDS={},CYD=null,CYC_ERR=null,CYCOIN='BTC';
-const CYNM={BTC:'BTC',ETH:'ETH',SPX:'S&P 500',DJI:'ダウ',NASDAQ:'ナスダック',GOLD:'ゴールド'},CYHL=k=>k==='BTC'||k==='ETH',cyP=p=>CYHL(CYCOIN)||CYCOIN==='GOLD'?fUsd(p):fN(p);
+const CYNM={BTC:'BTC',ETH:'ETH',SPX:'S&P 500',DJI:'ダウ',NASDAQ:'ナスダック',GOLD:'ゴールド'},CYHL=k=>k==='BTC'||k==='ETH',cyFmt=k=>p=>CYHL(k)||k==='GOLD'?fUsd(p):fN(p),cyP=p=>cyFmt(CYCOIN)(p);
+const PAL=['var(--s1)','var(--s2)','var(--s3)','var(--s4)','var(--s5)','var(--s6)','var(--s7)'];
+let CYDS={},CYD=null,CYC_ERR=null,CYCOIN='BTC',CYSEL=['BTC|2016〜','NASDAQ|2020〜'],CYCOL={'BTC|2016〜':0,'NASDAQ|2020〜':1},CYSHAPE=true;
 const DAYMS=864e5,dIdx=s=>Math.round(Date.parse(s+'T00:00:00Z')/DAYMS);
+async function loadCoin(coin){
+ const o=CYDS[coin];if(o&&Date.now()-o.at<10*60e3)return o;
+ const r=await fetch('./'+coin.toLowerCase()+'_daily.json',{cache:'no-cache'});if(!r.ok)throw new Error('価格データを読めませんでした（'+r.status+'）');
+ const j=await r.json(),b=dIdx(j.t0),c=j.c.slice();
+ // BTC・ETH は、ファイルより新しい日を Hyperliquid の日足でつなぐ（今日はいまの値段）
+ if(CYHL(coin))try{const st=(b+c.length)*DAYMS,k=await api({type:'candleSnapshot',req:{coin,interval:'1d',startTime:st,endTime:Date.now()}},{prio:0,w:20});
+  for(const x of k||[]){const i=Math.round(x.t/DAYMS)-b;if(i>=c.length-1&&i<c.length+400){while(c.length<i)c.push(null);c[i]=num(x.c)}}}catch(e){CYC_ERR=e}
+ return CYDS[coin]={b,c,at:Date.now(),last:b+c.length-1,src:j.src};
+}
 async function loadCyc(){
- const coin=CYCOIN;CYD=CYDS[coin]||null;
- if(CYD&&Date.now()-CYD.at<10*60e3)return;
- try{
-  const r=await fetch('./'+coin.toLowerCase()+'_daily.json',{cache:'no-cache'});if(!r.ok)throw new Error('価格データを読めませんでした（'+r.status+'）');
-  const j=await r.json(),b=dIdx(j.t0),c=j.c.slice();
-  // ファイルより新しい日は Hyperliquid の BTC 日足でつなぐ（今日はいまの値段）
-  if(CYHL(coin))try{const st=(b+c.length)*DAYMS,k=await api({type:'candleSnapshot',req:{coin,interval:'1d',startTime:st,endTime:Date.now()}},{prio:0,w:20});
-   for(const x of k||[]){const i=Math.round(x.t/DAYMS)-b;if(i>=c.length-1&&i<c.length+400){while(c.length<i)c.push(null);c[i]=num(x.c)}}}catch(e){CYC_ERR=e}
-  CYD=CYDS[coin]={b,c,at:Date.now(),last:b+c.length-1,src:j.src};
- }catch(e){CYC_ERR=e}
+ try{if(CYCOIN==='MIX')await Promise.all([...new Set(CYSEL.map(k=>k.split('|')[0]))].map(loadCoin));else CYD=await loadCoin(CYCOIN)}catch(e){CYC_ERR=e}
 }
-function cycData(){
- return CYCS.filter(cy=>dIdx(cy.h)>=CYD.b).map(cy=>{const i0=dIdx(cy.h)-CYD.b,p0=CYD.c[i0],pts=[];
-  for(let d=0;d<1461&&i0+d<CYD.c.length;d++){const p=CYD.c[i0+d];if(p)pts.push([d,p/p0,p])}
-  // 天井：最初の1000日の最高値。底：天井から500日以内の最安値
-  let pk=null,bt=null;for(const q of pts){if(q[0]<=1000&&(!pk||q[1]>pk[1]))pk=q}
-  if(pk)for(const q of pts){if(q[0]>pk[0]&&q[0]<=pk[0]+500&&(!bt||q[1]<bt[1]))bt=q}
-  return {...cy,i0,p0,pts,pk,bt,L:pts[pts.length-1]}});
-}
+function cycOne(D,cy){const i0=dIdx(cy.h)-D.b,p0=D.c[i0],pts=[];
+ for(let d=0;d<1461&&i0+d<D.c.length;d++){const p=D.c[i0+d];if(p)pts.push([d,p/p0,p])}
+ // 天井：最初の1000日の最高値。底：天井から500日以内の最安値
+ let pk=null,bt=null;for(const q of pts){if(q[0]<=1000&&(!pk||q[1]>pk[1]))pk=q}
+ if(pk)for(const q of pts){if(q[0]>pk[0]&&q[0]<=pk[0]+500&&(!bt||q[1]<bt[1]))bt=q}
+ return {...cy,i0,p0,pts,pk,bt,L:pts[pts.length-1]}}
+function cycData(){return CYCS.filter(cy=>dIdx(cy.h)>=CYD.b).map(cy=>cycOne(CYD,cy))}
+function mixData(){return CYSEL.map(k=>{const [a,n]=k.split('|'),D=CYDS[a],cy=CYCS.find(c=>c.n===n);if(!D||!cy||dIdx(cy.h)<D.b)return null;
+ const s=cycOne(D,cy),nm=`${CYNM[a]} ${n.replace('〜','')}`;return {...s,n:nm,lab:nm,c:PAL[CYCOL[k]??0],fp:cyFmt(a),cur:s.L[0]<1460,w:2}}).filter(Boolean)}
+// 2本の「動きの似かた」：同じ日数のところで、30日ごとの上がり下がりの相関
+function simC(a,b){const ma=new Map(a.pts.map(p=>[p[0],p[1]])),mb=new Map(b.pts.map(p=>[p[0],p[1]])),end=Math.min(a.L[0],b.L[0]),xa=[],xb=[];
+ for(let d=0;d+30<=end;d+=30){const a0=ma.get(d),a1=ma.get(d+30),b0=mb.get(d),b1=mb.get(d+30);if(a0&&a1&&b0&&b1){xa.push(Math.log(a1/a0));xb.push(Math.log(b1/b0))}}
+ const n=xa.length;if(n<6)return null;const m=v=>v.reduce((s,x)=>s+x,0)/n,ma_=m(xa),mb_=m(xb);let sab=0,saa=0,sbb=0;
+ for(let i=0;i<n;i++){const p=xa[i]-ma_,q=xb[i]-mb_;sab+=p*q;saa+=p*p;sbb+=q*q}return {r:sab/Math.sqrt(saa*sbb),n}}
+const simL=r=>r>=0.6?'<b class="up">よく似ている</b>':r>=0.3?'少し似ている':r>-0.3?'<span class="mu">ほとんど関係なし</span>':'<b class="dn">逆に動く</b>';
+const cyDot=s=>`<i style="display:inline-block;width:12px;height:2px;vertical-align:middle;margin-right:6px;background:${s.c}"></i>`;
 function renderCyc(){
  const v=$('#v-cyc');
+ let h=`<div class="tabs" style="margin-top:6px;display:grid;grid-template-columns:repeat(3,1fr)">${Object.keys(CYNM).map(k=>`<button class="tab${CYCOIN===k?' on':''}" type="button" data-cy="${k}">${CYNM[k]}</button>`).join('')}<button class="tab${CYCOIN==='MIX'?' on':''}" type="button" data-cy="MIX" style="grid-column:1/-1">重ねて比べる（銘柄とサイクルを選ぶ）</button></div>`;
+ if(CYCOIN==='MIX')return renderMix(v,h);
  const E=CYCOIN!=='BTC',NM=CYNM[CYCOIN];
- let h=`<div class="tabs" style="margin-top:6px;display:grid;grid-template-columns:repeat(3,1fr)">${Object.keys(CYNM).map(k=>`<button class="tab${CYCOIN===k?' on':''}" type="button" data-cy="${k}">${CYNM[k]}</button>`).join('')}</div>
-<h2>${NM} の4年サイクル</h2><p class="note">${E?`${NM} には半減期がないので、BTC の半減期（${CYHL(CYCOIN)?'':'2012/11/28・'}2016/7/9・2020/5/11・2024/4/20）`:'半減期（約4年ごとに、新しく生まれる BTC が半分になる日）'}を0日目にそろえ、その日の値段を1倍として、4年ずつ重ねています。縦軸はログ（同じ幅＝同じ倍率）。</p>`;
+ h+=`<h2>${NM} の4年サイクル</h2><p class="note">${E?`${NM} には半減期がないので、BTC の半減期（${CYHL(CYCOIN)?'':'2012/11/28・'}2016/7/9・2020/5/11・2024/4/20）`:'半減期（約4年ごとに、新しく生まれる BTC が半分になる日）'}を0日目にそろえ、その日の値段を1倍として、4年ずつ重ねています。縦軸はログ（同じ幅＝同じ倍率）。</p>`;
  if(!CYD){v.innerHTML=h+`<p class="ld">${CYC_ERR?esc(explain(CYC_ERR)):'読み込み中…'}</p>`;return}
  const S=cycData(),cur=S[S.length-1],dd=cur.L[0];
+ S.forEach((s,i)=>{s.cur=i===S.length-1;s.w=s.cur?2.5:1.5;s.op=!s.cur;s.lab=s.n.replace('〜','')});
  h+=`<div class="lg">${S.map(s=>`<span><i style="background:${s.c}"></i>${s.n}（${s.h.replace(/-/g,'/')}）</span>`).join('')}<span><i style="background:var(--mu);height:8px;width:8px;border-radius:50%"></i>天井</span><span><i style="border:2px solid var(--mu);height:8px;width:8px;border-radius:50%;background:transparent;box-sizing:border-box"></i>底</span></div>
 <div class="fig" id="yfig" style="height:320px"><svg role="img" aria-label="${NM} の4年サイクルの比較（ログ）"></svg><div class="tip" hidden></div></div>`;
  const past=S.slice(0,-1).map(s=>{const q=s.pts.find(p=>p[0]>=dd);return q?`${s.n} は ${fM(q[1])}`:''}).filter(Boolean).join('、');
  h+=`<p class="note"><b>いま</b>：${NM} の 2024〜のサイクルは <b>${fN(dd)}日目（${fN(dd/365,1)}年目）</b>で、半減期の <b>${fM(cur.L[1])}</b>（${cyP(cur.L[2])}）。同じ日数のとき、${past}でした。</p>`;
  const row=s=>{const pk=s.pk,bt=s.bt,end=s.pts.length>=1461?s.pts[1460]:null;
-  return `<tr><td><i style="display:inline-block;width:12px;height:2px;vertical-align:middle;margin-right:6px;background:${s.c}"></i>${s.n}</td><td>${cyP(s.p0)}</td>
+  return `<tr><td>${cyDot(s)}${s.n}</td><td>${cyP(s.p0)}</td>
 <td>${pk?`${fM(pk[1])}<br><small class="mu">${fN(pk[0])}日目 ${cdate(s,pk[0])}</small>`:'–'}</td>
 <td>${bt?`${fM(bt[1])}<br><small class="mu">${fN(bt[0])}日目 ${cdate(s,bt[0])}</small>`:'–'}</td>
 <td>${pk&&bt?`<b class="dn">${fPct(bt[1]/pk[1]-1)}</b><br><small class="mu">${fN(bt[0]-pk[0])}日</small>`:'–'}</td>
@@ -641,31 +653,57 @@ function renderCyc(){
  h+=`<h3>サイクルごとのまとめ</h3><div class="scroll"><table><thead><tr><th>サイクル</th><th>半減期の値段</th><th>天井</th><th>底</th><th>天井→底</th><th>4年後</th></tr></thead><tbody>${S.map(row).join('')}</tbody></table></div>
 <p class="note">天井は半減期から1000日までの最高値、底は天井から500日以内の最安値（終値）。2024〜の底は、まだ途中の値です。<br>値段：〜2026/12/4 は ${esc(CYD.src||'')}${!CYHL(CYCOIN)?'。':`、それより後は Hyperliquid の ${CYCOIN} 先物の日足（今日はいまの値段）。`}過去の形がこれからもくり返すとは限りません。</p>`;
  v.innerHTML=h;
- const box=$('#yfig');watchCyc(box,S);
+ watchCyc($('#yfig'),S);
+}
+function renderMix(v,h){
+ h+=`<h2>重ねて比べる</h2><p class="note">見たい銘柄とサイクルを押すと、1つのチャートに重なります（7本まで。もう一度押すと消えます）。どれも BTC の半減期の日を0日目、その日の値段を1倍にそろえています。</p>
+<div class="mixg"><span></span>${CYCS.map(c=>`<b>${c.n.replace('〜','')}</b>`).join('')}${Object.keys(CYNM).map(a=>`<b class="l">${CYNM[a]}</b>`+CYCS.map(c=>{const k=a+'|'+c.n,on=CYSEL.includes(k),dis=a==='ETH'&&c.n==='2012〜',col=PAL[CYCOL[k]??0];
+  return `<button type="button" class="mixb${on?' on':''}" data-mix="${k}" ${dis?'disabled':''} aria-pressed="${on}" aria-label="${CYNM[a]} ${c.n}" ${on?`style="border-color:${col};color:${col}"`:''}>${dis?'–':on?'●':'○'}</button>`}).join('')).join('')}</div>
+<div class="tabs" style="margin-top:10px">${[[1,'形でそろえる'],[0,'倍率（ログ）']].map(([k,l])=>`<button class="tab${+CYSHAPE===k?' on':''}" type="button" data-shape="${k}">${l}</button>`).join('')}</div>`;
+ if(!CYSEL.length){v.innerHTML=h+'<p class="note">上の表から選んでください。</p>';return}
+ const miss=[...new Set(CYSEL.map(k=>k.split('|')[0]))].filter(a=>!CYDS[a]);
+ if(miss.length){v.innerHTML=h+`<p class="ld">${CYC_ERR?esc(explain(CYC_ERR)):'読み込み中…'}</p>`;return}
+ const S=mixData();
+ h+=`<p class="note">${CYSHAPE?'<b>形でそろえる</b>：線ごとに、いちばん大きく動いたところを 100% にして高さをそろえています（0% は半減期の日の値段）。動く大きさがちがう銘柄どうしでも、形を比べられます。本当の倍率は、チャートを触ると出ます。':'縦軸はログ（同じ幅＝同じ倍率）。'}</p>
+<div class="lg">${S.map(s=>`<span><i style="background:${s.c}"></i>${esc(s.n)}（${s.h.replace(/-/g,'/')}〜）</span>`).join('')}</div>
+<div class="fig" id="yfig" style="height:320px"><svg role="img" aria-label="選んだサイクルの重ね合わせ"></svg><div class="tip" hidden></div></div>`;
+ const pr=[];for(let i=0;i<S.length;i++)for(let j=i+1;j<S.length;j++){const r=simC(S[i],S[j]);if(r)pr.push([S[i],S[j],r])}
+ if(pr.length)h+=`<h3>動きの似かた</h3><div class="scroll"><table><thead><tr><th class="l">組み合わせ</th><th>相関</th><th>判定</th></tr></thead><tbody>${pr.map(([a,b,r])=>`<tr><td class="l">${cyDot(a)}${esc(a.n)}<br>${cyDot(b)}${esc(b.n)}</td><td>${r.r.toFixed(2)}</td><td>${simL(r.r)}<br><small class="mu">${r.n}か月分</small></td></tr>`).join('')}</tbody></table></div>
+<p class="note">相関：同じ日数のところで、30日ごとの上がり下がりが同じ向きかを比べた数字です。1 に近いほど同じ動き、0 は関係なし、−1 は逆の動き。過去の形がこれからもくり返すとは限りません。</p>`;
+ v.innerHTML=h;
+ watchCyc($('#yfig'),S);
 }
 const fM=x=>Number.isFinite(x)?(x>=10?x.toFixed(1):x.toFixed(2))+'倍':'–';
 function cdate(s,d){const t=new Date((dIdx(s.h)+d)*DAYMS);return `${t.getUTCFullYear()}/${t.getUTCMonth()+1}/${t.getUTCDate()}`}
-function watchCyc(box,S){const old=FIG_RO.get(box.id);if(old)old.disconnect();const ro=new ResizeObserver(()=>drawCyc(box,S));ro.observe(box);FIG_RO.set(box.id,ro)}
-function drawCyc(box,S){
+function watchCyc(box,S){const old=FIG_RO.get(box.id);if(old)old.disconnect();const ro=new ResizeObserver(()=>drawCyc(box,S,CYCOIN==='MIX'&&CYSHAPE));ro.observe(box);FIG_RO.set(box.id,ro)}
+function drawCyc(box,S,shape){
  const svg=box.querySelector('svg'),tip=box.querySelector('.tip');if(!box.isConnected)return;
  const W=box.clientWidth,H=box.clientHeight;if(W<50)return;
- let lo=Infinity,hi=-Infinity;for(const s of S)for(const p of s.pts){lo=Math.min(lo,p[1]);hi=Math.max(hi,p[1])}
- const L=Math.log10,l0=L(lo)-0.05,l1=L(hi)+0.05;
- const P={l:40,r:52,t:10,b:22},X=d=>P.l+(W-P.l-P.r)*d/1461,Y=m=>P.t+(H-P.t-P.b)*(l1-L(m))/(l1-l0);
+ const L=Math.log10;
+ // 縦の値：ふつうは log10(倍率)。形でそろえるときは、線ごとにいちばん大きく動いたところを 1（100%）にする
+ for(const s of S){let m=0;if(shape)for(const p of s.pts)m=Math.max(m,Math.abs(L(p[1])));s.den=m>0?m:1}
+ const V=(s,m)=>L(m)/s.den;
+ let lo=Infinity,hi=-Infinity;for(const s of S)for(const p of s.pts){const v=V(s,p[1]);lo=Math.min(lo,v);hi=Math.max(hi,v)}
+ const l0=lo-0.05,l1=hi+0.05;
+ const lw=Math.max(...S.map(s=>[...s.lab].reduce((a,ch)=>a+(ch.charCodeAt(0)>255?12:7),0)))+8;
+ const P={l:40,r:Math.max(52,lw),t:10,b:22},X=d=>P.l+(W-P.l-P.r)*d/1461,Y=v=>P.t+(H-P.t-P.b)*(l1-v)/(l1-l0);
  let g='';
- // 目盛り：1・2・5 の倍率
- const tk=[];for(let e=Math.floor(l0);e<=Math.ceil(l1);e++)for(const m of [1,2,5]){const x=m*10**e;if(L(x)>=l0&&L(x)<=l1)tk.push(x)}
- for(const m of tk){const y=Y(m).toFixed(1);g+=`<line class="${m===1?'z':'gl'}" x1="${P.l}" x2="${W-P.r}" y1="${y}" y2="${y}"/><text x="${P.l-6}" y="${(+y+4).toFixed(1)}" text-anchor="end">${m>=1?m:m}倍</text>`}
+ // 目盛り：倍率は 1・2・5。形でそろえるときは 25% ごと
+ const tk=[];
+ if(shape){for(let k=-4;k<=4;k++){const v=k/4;if(v>=l0&&v<=l1)tk.push([v,`${k*25}%`])}}
+ else for(let e=Math.floor(l0);e<=Math.ceil(l1);e++)for(const m of [1,2,5]){const x=m*10**e;if(L(x)>=l0&&L(x)<=l1)tk.push([L(x),`${+x.toPrecision(3)}倍`])}
+ for(const [v,t] of tk){const y=Y(v).toFixed(1);g+=`<line class="${Math.abs(v)<1e-9?'z':'gl'}" x1="${P.l}" x2="${W-P.r}" y1="${y}" y2="${y}"/><text x="${P.l-6}" y="${(+y+4).toFixed(1)}" text-anchor="end">${t}</text>`}
  for(let yr=0;yr<=4;yr++){const x=X(yr*365.25).toFixed(1);if(yr)g+=`<line class="gl" x1="${x}" x2="${x}" y1="${P.t}" y2="${H-P.b}" stroke-dasharray="2 4"/>`;g+=`<text x="${x}" y="${H-6}" text-anchor="${yr?yr===4?'end':'middle':'start'}">${yr?yr+'年':'半減期'}</text>`}
- // 右端のラベルが重ならないように、14px ずつ離す
- const LY=S.map(s=>Y(s.L[1])+4),ord=S.map((s,i)=>i).filter(i=>i<S.length-1).sort((p,q)=>LY[p]-LY[q]);
- for(let k=1;k<ord.length;k++)if(LY[ord[k]]-LY[ord[k-1]]<14)LY[ord[k]]=LY[ord[k-1]]+14;
- S.forEach((s,i)=>{const cur=i===S.length-1,stp=Math.max(1,Math.round(s.pts.length/ (W*1.5)));
-  g+=`<polyline points="${s.pts.filter((p,j)=>j%stp===0||j===s.pts.length-1).map(p=>X(p[0]).toFixed(1)+','+Y(p[1]).toFixed(1)).join(' ')}" fill="none" stroke="${s.c}" stroke-width="${cur?2.5:1.5}" stroke-linejoin="round" ${cur?'':'opacity=".85"'}/>`;
-  if(s.pk)g+=`<circle cx="${X(s.pk[0]).toFixed(1)}" cy="${Y(s.pk[1]).toFixed(1)}" r="4" fill="${s.c}" stroke="var(--bg)" stroke-width="1.5"/>`;
-  if(s.bt)g+=`<circle cx="${X(s.bt[0]).toFixed(1)}" cy="${Y(s.bt[1]).toFixed(1)}" r="4" fill="var(--bg)" stroke="${s.c}" stroke-width="2"/>`;
-  const e=s.L;g+=`<text x="${(X(e[0])+5).toFixed(1)}" y="${LY[i].toFixed(1)}" style="fill:${s.c};font-weight:600">${s.n.replace('〜','')}</text>`;
-  if(cur)g+=`<circle cx="${X(e[0]).toFixed(1)}" cy="${Y(e[1]).toFixed(1)}" r="5" fill="${s.c}" stroke="var(--bg)" stroke-width="2"/>`;
+ // 線の終わりのラベルが重ならないように、14px ずつ離す（4年終わった線どうし・途中の線どうし）
+ const LY=S.map(s=>Y(V(s,s.L[1]))+4);
+ for(const grp of [S.map((s,i)=>i).filter(i=>S[i].L[0]>=1460),S.map((s,i)=>i).filter(i=>S[i].L[0]<1460)]){
+  grp.sort((p,q)=>LY[p]-LY[q]);for(let k=1;k<grp.length;k++)if(LY[grp[k]]-LY[grp[k-1]]<14)LY[grp[k]]=LY[grp[k-1]]+14}
+ S.forEach((s,i)=>{const stp=Math.max(1,Math.round(s.pts.length/(W*1.5)));
+  g+=`<polyline points="${s.pts.filter((p,j)=>j%stp===0||j===s.pts.length-1).map(p=>X(p[0]).toFixed(1)+','+Y(V(s,p[1])).toFixed(1)).join(' ')}" fill="none" stroke="${s.c}" stroke-width="${s.w}" stroke-linejoin="round" ${s.op?'opacity=".85"':''}/>`;
+  if(s.pk)g+=`<circle cx="${X(s.pk[0]).toFixed(1)}" cy="${Y(V(s,s.pk[1])).toFixed(1)}" r="4" fill="${s.c}" stroke="var(--bg)" stroke-width="1.5"/>`;
+  if(s.bt)g+=`<circle cx="${X(s.bt[0]).toFixed(1)}" cy="${Y(V(s,s.bt[1])).toFixed(1)}" r="4" fill="var(--bg)" stroke="${s.c}" stroke-width="2"/>`;
+  const e=s.L;g+=`<text x="${(X(e[0])+5).toFixed(1)}" y="${LY[i].toFixed(1)}" style="fill:${s.c};font-weight:600">${esc(s.lab)}</text>`;
+  if(s.cur)g+=`<circle cx="${X(e[0]).toFixed(1)}" cy="${Y(V(s,e[1])).toFixed(1)}" r="5" fill="${s.c}" stroke="var(--bg)" stroke-width="2"/>`;
  });
  g+=`<line class="z ch" x1="0" x2="0" y1="${P.t}" y2="${H-P.b}" style="display:none"/><rect class="hit" x="${P.l}" y="0" width="${W-P.l-P.r}" height="${H}" fill="transparent"/>`;
  svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.innerHTML=g;
@@ -674,7 +712,7 @@ function drawCyc(box,S){
   const cx=X(d);ch.setAttribute('x1',cx);ch.setAttribute('x2',cx);ch.style.display='';
   tip.textContent='';const hd=document.createElement('div');hd.className='mu';hd.textContent=`半減期から ${fN(d)}日目（${(d/365).toFixed(1)}年）`;tip.appendChild(hd);
   for(const s of S){const q=s.pts.find(p=>p[0]>=d);if(!q||q[0]-d>3)continue;
-   const rw=document.createElement('div'),k=document.createElement('i'),bv=document.createElement('b'),sp=document.createElement('span');k.style.background=s.c;bv.textContent=fM(q[1]);sp.textContent=` ${s.n} ${cdate(s,q[0])} ${cyP(q[2])}`;rw.append(k,bv,sp);tip.appendChild(rw)}
+   const rw=document.createElement('div'),k=document.createElement('i'),bv=document.createElement('b'),sp=document.createElement('span');k.style.background=s.c;bv.textContent=fM(q[1]);sp.textContent=` ${s.n} ${cdate(s,q[0])} ${(s.fp||cyP)(q[2])}`;rw.append(k,bv,sp);tip.appendChild(rw)}
   tip.hidden=false;const tw=tip.offsetWidth;tip.style.left=Math.max(0,Math.min(W-tw,cx+10>W-tw?cx-tw-10:cx+10))+'px'};
  hit.addEventListener('pointermove',show);hit.addEventListener('pointerdown',show);
  hit.addEventListener('pointerleave',()=>{tip.hidden=true;ch.style.display='none'});
@@ -909,6 +947,8 @@ function fundHtml(U){
 /* ---------- 操作 ---------- */
 document.addEventListener('click',e=>{
  const b=e.target.closest('[data-a]');if(b){e.preventDefault();openDetail(b.dataset.a);return}
+ const mx=e.target.closest('[data-mix]');if(mx){const q=mx.dataset.mix,i=CYSEL.indexOf(q);if(i>=0)CYSEL.splice(i,1);else{if(CYSEL.length>=7)CYSEL.shift();const used=new Set(CYSEL.map(x=>CYCOL[x]));let c=0;while(used.has(c))c++;CYCOL[q]=c;CYSEL.push(q)}renderCyc();loadCyc().then(()=>{if(TAB==='cyc')renderCyc()});return}
+ const sh=e.target.closest('[data-shape]');if(sh){CYSHAPE=sh.dataset.shape==='1';renderCyc();return}
  const cy=e.target.closest('[data-cy]');if(cy){CYCOIN=cy.dataset.cy;CYD=CYDS[CYCOIN]||null;renderCyc();loadCyc().then(()=>{if(TAB==='cyc')renderCyc()});return}
  const dm=e.target.closest('[data-dm]');if(dm){DSEL=dm.dataset.dm;renderDemo();return}
  const t=e.target.closest('.tab[data-v]');if(t){TAB=t.dataset.v;document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x===t));['list','port','demo','cyc','set'].forEach(k=>$('#v-'+k).hidden=k!==TAB);render();if(TAB==='demo')loadDemo().then(()=>{if(TAB==='demo')renderDemo()});if(TAB==='cyc')loadCyc().then(()=>{if(TAB==='cyc')renderCyc()});window.scrollTo(0,0);return}
