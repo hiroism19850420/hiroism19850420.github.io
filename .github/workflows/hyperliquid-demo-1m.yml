@@ -1,6 +1,7 @@
 # Hyperliquid 平均ポートフォリオのデモトレード（1分ごと）
 # hyperliquid/demo/run_1m.py を約5時間半続けて動かし、毎分組み替える。終わる前に次の実行を予約して引き継ぐ。
 # 毎時の予定は、引き継ぎが切れたときの予備。同時には1つしか動かない（concurrency）。
+# GitHub の時刻予定はよく抜けるので、毎時0分に「1時間ごと」のデモを、日本時間17時に「毎日」のデモをここから起動する。
 # 結果は 10分ごとに hl-demo-1m ブランチの state_1m.json に保存する（1コミットを上書き）。
 name: hyperliquid-demo-1m
 on:
@@ -45,12 +46,19 @@ jobs:
           if git -C "$D" rev-parse -q --verify HEAD >/dev/null; then git -C "$D" commit -q --amend -m "1m demo"; else git -C "$D" commit -q -m "1m demo"; fi
           git -C "$D" push -q -f origin HEAD:hl-demo-1m || echo "push failed"
           SH
+          cat > "$RUNNER_TEMP/hour.sh" <<'SH'
+          W="repos/$GITHUB_REPOSITORY/actions/workflows"
+          gh api -X POST "$W/hyperliquid-demo-hourly.yml/dispatches" -f ref=main -F 'inputs[dry]=false' || echo "hourly dispatch failed"
+          if [ "$(date -u +%H)" = "08" ]; then gh api -X POST "$W/hyperliquid-demo.yml/dispatches" -f ref=main -F 'inputs[dry]=false' || echo "daily dispatch failed"; fi
+          SH
       - name: Run demo
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [ "$DRY" = "true" ]; then
             python3 hyperliquid/demo/run_1m.py --state "$ST" --minutes 3 --dry
           else
-            python3 hyperliquid/demo/run_1m.py --state "$ST" --minutes 330 --on-save "bash $RUNNER_TEMP/save.sh"
+            python3 hyperliquid/demo/run_1m.py --state "$ST" --minutes 330 --on-save "bash $RUNNER_TEMP/save.sh" --on-hour "bash $RUNNER_TEMP/hour.sh"
           fi
       - name: Next run
         if: env.DRY != 'true' && !cancelled()
