@@ -6,6 +6,9 @@
   t ずれたら     ：毎分チェックし、どれかの銘柄の比率が2%以上ずれたときだけ組み替える
   b 買って放置   ：最初に平均ポートフォリオを買い、あとは組み替えない
   s BTC・ETHショート：BTC と ETH を半分ずつショートして放置（「暗号資産が下がった」だけで説明できるかを見る）
+  f 流れに乗る   ：BTC と ETH を半分ずつ、流れメーターの判定どおりにロング／ショート／降りる（10分ごとに判定）
+流れメーター（10分ごと）：銘柄ごとに ①値段と20日平均 ②上位10人の向き ③24時間の値段とOI（建玉総額）の変化 を見て、
+  2つ以上がそろった向きを「判定」にする。ポジションを持ったら、①が反対になるまで持ち続ける。OI・ファンディングも記録する
 さらに10分ごとに、毎日・1時間ごとのデモがいま持っている中身を、いまの価格で評価する（mtm。公平に比べるため）。
 
 - 選ぶ人：1時間ごとのデモ（state_1h.json）がいま選んでいる10人と同じ人を使う。10分ごとに読み直す
@@ -30,7 +33,7 @@ SNAP = 10        # 何分ごとに記録するか
 KEEP = 2 * R.DAY  # これより古い記録は1時間に1行に間引く
 THR = 0.02       # 「ずれたら」：比率のずれがこれを超えたら組み替える
 RAW = 'https://raw.githubusercontent.com/hiroism19850420/hiroism19850420.github.io/'
-KINDS = ('t', 'b', 's')  # m（1分ごと）は st の一番上に入れる（前からの形のまま）
+KINDS = ('t', 'b', 's', 'f')  # m（1分ごと）は st の一番上に入れる（前からの形のまま）
 
 
 def now_ms():
@@ -159,6 +162,10 @@ def step(o, kind, P, tgt, now, last, fund, notes):
     elif kind == 'b' and cur:
         new_w, new_E = on_w, on_E
         G = sum(abs(x) for x in new_E.values())
+    elif kind == 'f' and cur and all((new_w.get(c, 0) > 0) == (on_w.get(c, 0) > 0) and (new_w.get(c, 0) < 0) == (on_w.get(c, 0) < 0)
+                                     for c in set(new_w) | set(on_w)):
+        new_w, new_E = on_w, on_E  # 向きが変わらないあいだは持ったまま（比率のずれは直さない）
+        G = sum(abs(x) for x in new_E.values())
     elif kind == 't' and cur:
         dev = max([abs(new_w.get(c, 0) - on_w.get(c, 0)) for c in set(new_w) | set(on_w)] or [0])
         if dev <= THR:
@@ -209,6 +216,77 @@ def snapshot(o, ppl_info, notes, now, last):
     o['updated'] = now
 
 
+FLOW_COINS = ('BTC', 'ETH')
+FLOW_NET = 0.3  # 上位10人の向き：ネットでこれ以上かたよっていたら、その向き
+
+
+class Flow:
+    """流れメーター。日足は1時間ごと、OI・ファンディングは10分ごとに取り直す"""
+    def __init__(self, st):
+        self.st = st
+        self.ma, self.maT = {}, 0
+
+    def update(self, now, P, tgt_w):
+        st = self.st
+        if now - self.maT >= HOUR or not self.ma:
+            for c in FLOW_COINS:
+                try:
+                    k = R.api({'type': 'candleSnapshot', 'req': {'coin': c, 'interval': '1d', 'startTime': now - 25 * R.DAY, 'endTime': now}}, w=20, per=60)
+                    cl = [R.num(x['c']) for x in k][-20:]
+                    if len(cl) >= 20: self.ma[c] = sum(cl) / len(cl)
+                except Exception as e:
+                    R.log('candle error', c, e)
+            self.maT = now
+        ctx = {}
+        try:
+            meta, cs = R.api({'type': 'metaAndAssetCtxs'}, w=20)
+            for a, x in zip(meta['universe'], cs):
+                if a['name'] in FLOW_COINS:
+                    ctx[a['name']] = (R.num(x.get('openInterest')) * R.num(x.get('markPx')), R.num(x.get('funding')))
+        except Exception as e:
+            R.log('ctx error', e)
+        net = sum(tgt_w.values()) if tgt_w else None  # 上位10人の向き（各人1倍・現金込みでの合計。−はショート）
+        mk = st.setdefault('mkt', {})
+        out = {'t': now, 'net': net, 'coins': {}}
+        old_pos = (st.get('flow') or {}).get('pos', {})
+        pos = {}
+        for c in FLOW_COINS:
+            px = P.get(c, 0)
+            oi, fu = ctx.get(c, (None, None))
+            ser = mk.setdefault(c, [])
+            if px and oi is not None:
+                ser.append([now, px, round(oi), fu])
+                mk[c] = ser = thin(ser)
+            # ① 値段と20日平均
+            ma = self.ma.get(c)
+            s1 = (1 if px > ma else -1) if ma and px else 0
+            # ② 上位10人の向き
+            s2 = 0 if net is None else (-1 if net <= -FLOW_NET else 1 if net >= FLOW_NET else 0)
+            # ③ 24時間（記録が短いときは3時間以上の記録）での値段とOIの変化
+            s3, d_px, d_oi, hrs = 0, None, None, None
+            base = None
+            for r in ser:
+                if r[0] <= now - R.DAY: base = r
+            if base is None and ser and now - ser[0][0] >= 3 * HOUR: base = ser[0]
+            if base and px and oi:
+                d_px, d_oi, hrs = px / base[1] - 1, oi / base[2] - 1 if base[2] else 0, (now - base[0]) / HOUR
+                if d_oi > 0: s3 = 1 if d_px > 0 else -1  # OIが増えている向きに流れがある
+            votes = s1 + s2 + s3
+            sig = -1 if sum(1 for v in (s1, s2, s3) if v < 0) >= 2 else 1 if sum(1 for v in (s1, s2, s3) if v > 0) >= 2 else 0
+            p0 = old_pos.get(c, 0)
+            # 持っているあいだは①が反対になるまで持つ。降りたあとは判定がそろったら入る
+            if p0 and s1 != -p0: p1 = p0
+            else: p1 = sig
+            pos[c] = p1
+            out['coins'][c] = dict(px=px, ma=ma, s1=s1, s2=s2, s3=s3, d_px=d_px, d_oi=d_oi, hrs=hrs, oi=oi, fund=fu, sig=sig, pos=p1)
+        out['pos'] = pos
+        st['flow'] = out
+        hist = st.setdefault('flowh', [])
+        hist.append([now, net] + [pos[c] for c in FLOW_COINS])
+        st['flowh'] = thin(hist)
+        return pos
+
+
 def main():
     dry = '--dry' in sys.argv
     path = R.argval('--state')
@@ -227,6 +305,8 @@ def main():
         X.setdefault(k, {'runs': [], 'done': False})
     M = st.setdefault('mtm', {'d': [], 'h': []})
     ppl_info, addrs, pplT, hs = None, None, 0, None
+    flow = Flow(st)
+    fpos = (st.get('flow') or {}).get('pos') or {}
     held, heldT = {}, {}
     last_d = {}
     t_end = time.time() + minutes * 60
@@ -279,10 +359,19 @@ def main():
                     ppl.append((0, {'a': a, 'av': d['eq']}, d))
         tgt = R.portfolio(ppl) if not last else ({}, {}, 0, 0)
         tgt = (tgt[1], tgt[0], tgt[2], tgt[3])  # (w, E, G, lev)
+        runs = st['runs']
+        snap = not runs or last or now // (SNAP * MIN) != runs[-1]['t'] // (SNAP * MIN)
+        if snap or not st.get('flow'):
+            try:
+                fpos = flow.update(now, P, tgt[0] if not last else {})
+            except Exception as e:
+                R.log('flow error', e)
+        fw = {c: 0.5 * v for c, v in fpos.items() if v}
+        tgt_f = (fw, {c: 2 * v for c, v in fw.items()}, 2 * sum(abs(v) for v in fw.values()), 2)  # 同じ大きさ＝2倍
         fund = Fund(now, notes)
         step(st, 'm', P, tgt, now, last, fund, notes)
         for k in KINDS:
-            step(X[k], k, P, tgt, now, last, fund, notes)
+            step(X[k], k, P, tgt_f if k == 'f' else tgt, now, last, fund, notes)
         if last: notes.append('30日たったので、評価して終了しました')
         st.setdefault('notes', [])
         st['notes'] = (st['notes'] + [[now, n] for n in notes])[-30:]
@@ -290,8 +379,6 @@ def main():
         R.log(f'{time.strftime("%H:%M:%S")} m={c["nav1"]:.5f}/{c["nav1s"]:.5f} ' +
               ' '.join(f'{k}={X[k]["cur"]["nav1"]:.5f}' for k in KINDS) + f' used={R.used()}')
         # 10分ごと（と最初・最後）に1行記録して保存
-        runs = st['runs']
-        snap = not runs or last or now // (SNAP * MIN) != runs[-1]['t'] // (SNAP * MIN)
         new = [k for k in KINDS if not X[k]['runs']]
         if snap or new:
             if snap: snapshot(st, ppl_info, notes, now, last)

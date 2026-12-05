@@ -7,7 +7,7 @@
 <meta name="robots" content="noindex">
 <title>HL トレーダー分析</title>
 <style>
-:root{color-scheme:dark;--s1:#338ced;--s2:#e76624;--s3:#00a888;--s4:#d28e05;--s5:#e24d8b;--s7:#9887ef;--bg:#0b0f14;--pn:#121922;--pn2:#18212c;--ln:#243140;--ink:#e6edf3;--mu:#8b98a5;--ac:#b8f5d0;--up:#7ee2a8;--dn:#ff7b6b;--wa:#f2c46d}
+:root{color-scheme:dark;--s1:#338ced;--s2:#e76624;--s3:#00a888;--s4:#d28e05;--s5:#e24d8b;--s6:#0aac23;--s7:#9887ef;--bg:#0b0f14;--pn:#121922;--pn2:#18212c;--ln:#243140;--ink:#e6edf3;--mu:#8b98a5;--ac:#b8f5d0;--up:#7ee2a8;--dn:#ff7b6b;--wa:#f2c46d}
 *{box-sizing:border-box;min-width:0}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif;overflow-x:clip;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
@@ -597,14 +597,14 @@ function render(){
 /* ---------- デモトレード（GitHub Actions が state を更新：毎日 17:00・1時間ごと・1分ごと（ほか3つのやり方）） ---------- */
 const RAW='https://raw.githubusercontent.com/hiroism19850420/hiroism19850420.github.io/';
 const DSRC={d:[RAW+'main/hyperliquid/demo/state.json','./demo/state.json'],h:[RAW+'hl-demo-data/state_1h.json','./demo/state_1h.json'],m:[RAW+'hl-demo-1m/state_1m.json','./demo/state_1m.json']};
-const DM={d:{n:'毎日 17:00',c:'var(--s1)'},h:{n:'1時間ごと',c:'var(--s2)'},m:{n:'1分ごと',c:'var(--s3)'},t:{n:'ずれたら（2%）',c:'var(--s4)'},b:{n:'買って放置',c:'var(--s5)'},s:{n:'BTC・ETHショート',c:'var(--s7)'}};
-const K6=['d','h','m','t','b','s'],MINK=['m','t','b','s'];
+const DM={d:{n:'毎日 17:00',c:'var(--s1)'},h:{n:'1時間ごと',c:'var(--s2)'},m:{n:'1分ごと',c:'var(--s3)'},t:{n:'ずれたら（2%）',c:'var(--s4)'},b:{n:'買って放置',c:'var(--s5)'},s:{n:'BTC・ETHショート',c:'var(--s7)'},f:{n:'流れに乗る',c:'var(--s6)'}};
+const K6=['d','h','m','t','b','s','f'],MINK=['m','t','b','s','f'];
 let DEMOS={},MTM={},DEMO_T=0,DEMO_ERR=null,DSEL='d';
 async function getJ(urls){for(const u of urls){try{const r=await fetch(u+(u.startsWith('http')?'?t='+Date.now():''),{cache:'no-store'});if(r.ok)return await r.json()}catch(e){DEMO_ERR=e}}return null}
 async function loadDemo(){
  if(DEMO_T&&Date.now()-DEMO_T<5*60e3)return;
  const [d,h,m]=await Promise.all([getJ(DSRC.d),getJ(DSRC.h),getJ(DSRC.m)]);
- const X=(m&&m.x)||{};DEMOS={d,h,m,t:X.t||null,b:X.b||null,s:X.s||null};MTM=(m&&m.mtm)||{};DEMO_T=Date.now();
+ const X=(m&&m.x)||{};DEMOS={d,h,m,t:X.t||null,b:X.b||null,s:X.s||null,f:X.f||null};MTM=(m&&m.mtm)||{};DEMO_T=Date.now();
 }
 function maxDD(a){let pk=-Infinity,dd=0;for(const x of a){pk=Math.max(pk,x);dd=Math.min(dd,x/pk-1)}return dd}
 function dstat(D,mt){
@@ -617,23 +617,38 @@ function dstat(D,mt){
   fee:typeof D.fee==='number'?D.fee:sum(r=>r.fee1),fund:typeof D.fund==='number'?D.fund:sum(r=>r.f1),slip:typeof D.slip==='number'?D.slip:sum(r=>r.slip1!=null?r.slip1:r.s1),
   reb:typeof D.reb==='number'?D.reb:R.filter(r=>r.w&&Object.keys(r.w).length).length,t0:R[0].t};
 }
+function flowMeter(F){
+ if(!F||!F.coins)return '';
+ const dir=v=>v<0?'<b class="dn">ショート</b>':v>0?'<b class="up">ロング</b>':'<b>どちらでもない</b>';
+ const net=F.net;
+ const rows=Object.entries(F.coins).map(([c,x])=>{
+  const a=x.ma?`${fUsd(x.px)} ${x.px>x.ma?'＞':'＜'} 平均 ${fUsd(x.ma)}`:'–';
+  const b=net==null?'–':`ネット ${fPct(Math.abs(net),false)} ${net<0?'ショート':'ロング'}`;
+  let d;if(x.d_oi==null)d='記録をためています（3時間後から）';
+  else{d=`値段 ${fPct(x.d_px)} ・ OI ${fPct(x.d_oi)}（${x.hrs>=23.5?'24':fN(x.hrs,0)}時間）`;if(x.d_oi<=0&&x.d_px>0)d+=' <b class="wa">買い戻し？</b>'}
+  const fy=x.fund!=null?x.fund*24*365:null,fl=fy==null?'–':`年 ${fPct(fy)}${fy<=0?' <b class="wa">ショートが混雑</b>':fy>=0.3?' <b class="wa">ロングが混雑</b>':'（普通）'}`;
+  return `<tr><td><b>${esc(c)}</b></td><td>${x.sig<0?'<b class="dn">ショート</b>':x.sig>0?'<b class="up">ロング</b>':'<b>様子見</b>'}</td><td>${x.pos<0?'ショート中':x.pos>0?'ロング中':'持っていない'}</td><td>${a}<br>${dir(x.s1)}</td><td>${b}<br>${dir(x.s2)}</td><td>${d}<br>${x.d_oi==null?'':dir(x.s3)}</td><td>${fl}</td></tr>`}).join('');
+ return `<h3>流れメーター（${fT(F.t)}）</h3><div class="scroll"><table><thead><tr><th>銘柄</th><th>判定</th><th>流れに乗る</th><th>① 値段と20日平均</th><th>② 上位10人の向き</th><th>③ 値段とOIの変化</th><th>ファンディング</th></tr></thead><tbody>${rows}</tbody></table></div>
+<p class="note">①〜③のうち2つ以上がそろった向きが「判定」です。③は OI（建玉総額＝綱を引いている人の量）が増えているときだけ、値段が動いた向きを数えます（OI が減っているときはどちらでもない）。「流れに乗る」は、判定がそろったら入り、①が反対になるまで持ち続けます。ファンディングがマイナスになるとショートが混み合っているサインで、流れの終わりが近いことがあります。10分ごとに更新。</p>`;
+}
 function at(P,t){let x=P[0];for(const p of P){if(p.t<=t)x=p;else break}return x}
 function renderDemo(){
  const v=$('#v-demo');
  const key=DEMO_T+':'+DSEL;if(v.dataset.k===key)return;v.dataset.k=key;
- let h=`<h2>平均ポートフォリオのデモトレード</h2><p class="note">上位10人の平均ポートフォリオ（一人ひとりを1倍にそろえて平均。建玉の大きい順に10銘柄。建玉がない人の分は現金）を、実際のお金を使わずに持ったことにして記録します。組み替えのたびに成り行き（テイカー）手数料 0.045% を払い、ファンディングも入れて計算します。<br>・毎日 17:00：日本時間 17:00 に組み替え。12/5 17:00 から最大30回<br>・1時間ごと：毎時 7分に組み替え。12/5 17:00 から30日間<br>・1分ごと：毎分組み替え。12/6 1:10 から30日間<br>・ずれたら（2%）：毎分チェックし、どれかの銘柄の比率が2%以上ずれたときだけ組み替え<br>・買って放置：最初に買って、そのまま持つ（組み替えに意味があるかを見る）<br>・BTC・ETHショート：BTC と ETH を半分ずつショートして放置（「暗号資産が下がった」だけで説明できるかを見る）<br>1分ごと・ずれたら・買って放置 の選ぶ人は「1時間ごと」と同じ10人。下の3つは 12/6 2:00ごろから。</p>`;
+ let h=`<h2>平均ポートフォリオのデモトレード</h2><p class="note">上位10人の平均ポートフォリオ（一人ひとりを1倍にそろえて平均。建玉の大きい順に10銘柄。建玉がない人の分は現金）を、実際のお金を使わずに持ったことにして記録します。組み替えのたびに成り行き（テイカー）手数料 0.045% を払い、ファンディングも入れて計算します。<br>・毎日 17:00：日本時間 17:00 に組み替え。12/5 17:00 から最大30回<br>・1時間ごと：毎時 7分に組み替え。12/5 17:00 から30日間<br>・1分ごと：毎分組み替え。12/6 1:10 から30日間<br>・ずれたら（2%）：毎分チェックし、どれかの銘柄の比率が2%以上ずれたときだけ組み替え<br>・買って放置：最初に買って、そのまま持つ（組み替えに意味があるかを見る）<br>・BTC・ETHショート：BTC と ETH を半分ずつショートして放置（「暗号資産が下がった」だけで説明できるかを見る）<br>・流れに乗る：BTC と ETH を半分ずつ、下の流れメーターの判定どおりにロング／ショート／降りる（12/6 6:00ごろから）<br>1分ごと・ずれたら・買って放置 の選ぶ人は「1時間ごと」と同じ10人。下の3つは 12/6 2:00ごろから。</p>`;
  if(!DEMO_T){v.innerHTML=h+'<p class="ld">読み込み中…</p>';return}
+ h+=flowMeter(DEMOS.m&&DEMOS.m.flow);
  const st={};for(const k of K6)st[k]=dstat(DEMOS[k],MTM[k]);
  const on=K6.filter(k=>st[k]);
  if(!on.length){v.innerHTML=h+`<p class="ld">${DEMO_ERR?esc(explain(DEMO_ERR)):'まだ始まっていません。'}</p>`;return}
  // 同じ期間で比べる：いちばん遅く始まったやり方の開始から
- const tc0=Math.max(...on.map(k=>st[k].t0)),tc=Math.max(...on.map(k=>{const q=st[k].P.find(p=>p.t>=tc0);return q?q.t:tc0}));
+ const onc=on.filter(k=>k!=='f'),tc0=Math.max(...onc.map(k=>st[k].t0)),tc=Math.max(...onc.map(k=>{const q=st[k].P.find(p=>p.t>=tc0);return q?q.t:tc0}));
  for(const k of on){const x=st[k],a=at(x.P,tc);x.c1=x.L.nav1/a.nav1-1;x.cs=x.L.nav1s/a.nav1s-1}
  const sw=c=>`<i style="display:inline-block;width:12px;height:2px;vertical-align:middle;margin-right:6px;background:${c}"></i>`;
  const row=k=>{const x=st[k];if(!x)return `<tr><td>${DM[k].n}</td><td class="l">開始前</td>${'<td></td>'.repeat(8)}</tr>`;
   return `<tr><td>${sw(DM[k].c)}${DM[k].n}</td><td class="l">${fT(x.t0)}${x.done?'（終了）':''}</td><td class="${cls(x.c1)}"><b>${fPct(x.c1)}</b></td><td class="${cls(x.cs)}">${fPct(x.cs)}</td><td class="${cls(x.n1)}">${fPct(x.n1)}</td><td class="${cls(x.nE)}">${fPct(x.nE)}</td><td>${fPct(-x.fee)}</td><td>${fPct(-x.slip)}</td><td class="${cls(x.fund)}">${fPct(x.fund)}</td><td>${fN(x.reb)}回</td></tr>`};
  h+=`<h3>比べる</h3><div class="scroll"><table><thead><tr><th>やり方</th><th>開始</th><th>同じ期間 1倍</th><th>同じ期間 滑り込み</th><th>開始から 1倍</th><th>開始から 同じ大きさ</th><th>手数料</th><th>滑り</th><th>Funding</th><th>組み替え</th></tr></thead><tbody>${K6.map(row).join('')}</tbody></table></div>
-<p class="note">「同じ期間」は ${fT(tc)} から今までの損益で、公平に比べるにはこちらを見ます。「滑り込み」は手数料に加えて滑り（$10,000 の口座で成り行き売買したときの、板による値段のずれ）も引いた値。手数料・滑り・Funding は1倍の場合の、資金に対する割合の合計です。毎日・1時間ごとの値は、組み替えの間も10分ごとにいまの価格で評価しています。</p>`;
+<p class="note">「同じ期間」は ${fT(tc)} から今までの損益で、公平に比べるにはこちらを見ます（「流れに乗る」は始まりが遅いので、始まってからの値）。「滑り込み」は手数料に加えて滑り（$10,000 の口座で成り行き売買したときの、板による値段のずれ）も引いた値。手数料・滑り・Funding は1倍の場合の、資金に対する割合の合計です。毎日・1時間ごとの値は、組み替えの間も10分ごとにいまの価格で評価しています。</p>`;
  h+=`<div class="lg">${on.map(k=>`<span><i style="background:${DM[k].c}"></i>${DM[k].n}</span>`).join('')}</div>
 <div class="fig" id="cfig"><svg role="img" aria-label="${fT(tc)} からの累計リターンの比較（1倍）"></svg><div class="tip" hidden></div></div>
 <p class="note">グラフは ${fT(tc)} を 0% にそろえた 1倍の損益（横軸は時間）。</p>`;
@@ -646,7 +661,7 @@ function renderDemo(){
   h+=`<p class="note"><b class="${x.done?'':'up'}">${x.done?'終了しました':'実行中'}</b> ・ ${fT(R[0].t)}〜${fT(x.L.t)} ・ 組み替え ${fN(x.reb)}回</p>
 <div class="kv">
 <div><small>1倍で持った場合</small><b class="${cls(x.n1)}">${fPct(x.n1)}</b></div>
-<div><small>同じ大きさ（10人の平均レバ）</small><b class="${cls(x.nE)}">${fPct(x.nE)}</b></div>
+<div><small>${DSEL==='f'?'2倍で持った場合':DSEL==='s'?'同じ大きさ（1倍）':'同じ大きさ（10人の平均レバ）'}</small><b class="${cls(x.nE)}">${fPct(x.nE)}</b></div>
 <div><small>1倍・滑り込み</small><b class="${cls(x.ns)}">${fPct(x.ns)}</b></div>
 <div><small>最大の下落（1倍 / 同じ大きさ）</small><b>${fPct(-x.dd1,false)} / ${fPct(-x.ddE,false)}</b></div>
 <div><small>手数料の合計（1倍）</small><b>${fPct(-x.fee)}</b></div>
