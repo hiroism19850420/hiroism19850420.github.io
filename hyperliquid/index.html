@@ -30,7 +30,7 @@ h1 b{color:var(--ac)}
 .pg.ind>i{width:30%;animation:ind 1.2s infinite linear}
 @keyframes ind{from{margin-left:-30%}to{margin-left:100%}}
 @media (prefers-reduced-motion:reduce){.pg>i{transition:none}.pg.ind>i{animation:none;width:100%;opacity:.5}}
-.tabs{display:flex;gap:4px;padding-bottom:8px}.tabs.wrap{flex-wrap:wrap}
+.tabs{display:flex;gap:4px;padding-bottom:8px;overflow-x:auto}.tabs.wrap{flex-wrap:wrap}
 .tab{flex:1 1 auto;padding:0 8px;white-space:nowrap;min-height:40px;border:1px solid var(--ln);background:transparent;border-radius:10px;color:var(--mu);font-size:14px}
 .tab.on{background:var(--pn2);color:var(--ink);border-color:var(--ac)}
 .err{margin:10px 0;padding:10px 12px;border:1px solid var(--dn);background:rgba(255,123,107,.08);border-radius:10px;font-size:13px;white-space:pre-wrap}
@@ -130,6 +130,7 @@ footer p{margin:4px 0}
       <button class="tab on" type="button" data-v="list">一覧</button>
       <button class="tab" type="button" data-v="port">平均ポートフォリオ</button>
       <button class="tab" type="button" data-v="demo">デモ</button>
+      <button class="tab" type="button" data-v="cyc">サイクル</button>
       <button class="tab" type="button" data-v="set">設定</button>
     </nav>
   </div>
@@ -140,6 +141,7 @@ footer p{margin:4px 0}
   <section id="v-list"><p class="ld">データを読み込んでいます…（約40MB。Wi-Fi推奨）</p></section>
   <section id="v-port" hidden></section>
   <section id="v-demo" hidden></section>
+  <section id="v-cyc" hidden></section>
   <section id="v-set" hidden></section>
   <footer>
     <p>過去の成績は将来を保証しません。</p>
@@ -591,9 +593,85 @@ function onSet(e){
  store.set('set',S);clearTimeout(setT);setT=setTimeout(()=>{analyze();render();deepScan()},500);
 }
 function render(){
- if(TAB==='list')renderList();else if(TAB==='port')renderPort();else if(TAB==='demo')renderDemo();else renderSet();
+ if(TAB==='list')renderList();else if(TAB==='port')renderPort();else if(TAB==='demo')renderDemo();else if(TAB==='cyc')renderCyc();else renderSet();
 }
 
+/* ---------- BTC の4年サイクル（半減期を0日目・その日の値段を1倍にそろえて重ねる。ログ） ---------- */
+const CYCS=[{n:'2016〜',h:'2016-07-09',c:'var(--s1)'},{n:'2020〜',h:'2020-05-11',c:'var(--s2)'},{n:'2024〜',h:'2024-04-20',c:'var(--s3)'}];
+let CYD=null,CYC_ERR=null;
+const DAYMS=864e5,dIdx=s=>Math.round(Date.parse(s+'T00:00:00Z')/DAYMS);
+async function loadCyc(){
+ if(CYD&&Date.now()-CYD.at<10*60e3)return;
+ try{
+  const r=await fetch('./btc_daily.json',{cache:'no-cache'});if(!r.ok)throw new Error('価格データを読めませんでした（'+r.status+'）');
+  const j=await r.json(),b=dIdx(j.t0),c=j.c.slice();
+  // ファイルより新しい日は Hyperliquid の BTC 日足でつなぐ（今日はいまの値段）
+  try{const st=(b+c.length)*DAYMS,k=await api({type:'candleSnapshot',req:{coin:'BTC',interval:'1d',startTime:st,endTime:Date.now()}},{prio:0,w:20});
+   for(const x of k||[]){const i=Math.round(x.t/DAYMS)-b;if(i>=c.length-1&&i<c.length+400){while(c.length<i)c.push(null);c[i]=num(x.c)}}}catch(e){CYC_ERR=e}
+  CYD={b,c,at:Date.now(),last:b+c.length-1};
+ }catch(e){CYC_ERR=e}
+}
+function cycData(){
+ return CYCS.map(cy=>{const i0=dIdx(cy.h)-CYD.b,p0=CYD.c[i0],pts=[];
+  for(let d=0;d<1461&&i0+d<CYD.c.length;d++){const p=CYD.c[i0+d];if(p)pts.push([d,p/p0,p])}
+  // 天井：最初の1000日の最高値。底：天井から500日以内の最安値
+  let pk=null,bt=null;for(const q of pts){if(q[0]<=1000&&(!pk||q[1]>pk[1]))pk=q}
+  if(pk)for(const q of pts){if(q[0]>pk[0]&&q[0]<=pk[0]+500&&(!bt||q[1]<bt[1]))bt=q}
+  return {...cy,i0,p0,pts,pk,bt,L:pts[pts.length-1]}});
+}
+function renderCyc(){
+ const v=$('#v-cyc');
+ let h=`<h2>BTC の4年サイクル</h2><p class="note">半減期（約4年ごとに、新しく生まれる BTC が半分になる日）を0日目にそろえ、その日の値段を1倍として、4年ずつ重ねています。縦軸はログ（同じ幅＝同じ倍率）。</p>`;
+ if(!CYD){v.innerHTML=h+`<p class="ld">${CYC_ERR?esc(explain(CYC_ERR)):'読み込み中…'}</p>`;return}
+ const S=cycData(),cur=S[S.length-1],dd=cur.L[0];
+ h+=`<div class="lg">${S.map(s=>`<span><i style="background:${s.c}"></i>${s.n}（${s.h.replace(/-/g,'/')}）</span>`).join('')}<span><i style="background:var(--mu);height:8px;width:8px;border-radius:50%"></i>天井</span><span><i style="border:2px solid var(--mu);height:8px;width:8px;border-radius:50%;background:transparent;box-sizing:border-box"></i>底</span></div>
+<div class="fig" id="yfig" style="height:320px"><svg role="img" aria-label="BTC の4年サイクルの比較（ログ）"></svg><div class="tip" hidden></div></div>`;
+ const past=S.slice(0,-1).map(s=>{const q=s.pts.find(p=>p[0]>=dd);return q?`${s.n} は ${fM(q[1])}`:''}).filter(Boolean).join('、');
+ h+=`<p class="note"><b>いま</b>：2024〜のサイクルは <b>${fN(dd)}日目（${fN(dd/365,1)}年目）</b>で、半減期の <b>${fM(cur.L[1])}</b>（${fUsd(cur.L[2])}）。同じ日数のとき、${past}でした。</p>`;
+ const row=s=>{const pk=s.pk,bt=s.bt,end=s.pts.length>=1461?s.pts[1460]:null;
+  return `<tr><td><i style="display:inline-block;width:12px;height:2px;vertical-align:middle;margin-right:6px;background:${s.c}"></i>${s.n}</td><td>${fUsd(s.p0)}</td>
+<td>${pk?`${fM(pk[1])}<br><small class="mu">${fN(pk[0])}日目 ${cdate(s,pk[0])}</small>`:'–'}</td>
+<td>${bt?`${fM(bt[1])}<br><small class="mu">${fN(bt[0])}日目 ${cdate(s,bt[0])}</small>`:'–'}</td>
+<td>${pk&&bt?`<b class="dn">${fPct(bt[1]/pk[1]-1)}</b><br><small class="mu">${fN(bt[0]-pk[0])}日</small>`:'–'}</td>
+<td>${end?fM(end[1]):`<small class="mu">いま ${fM(s.L[1])}</small>`}</td></tr>`};
+ h+=`<h3>サイクルごとのまとめ</h3><div class="scroll"><table><thead><tr><th>サイクル</th><th>半減期の値段</th><th>天井</th><th>底</th><th>天井→底</th><th>4年後</th></tr></thead><tbody>${S.map(row).join('')}</tbody></table></div>
+<p class="note">天井は半減期から1000日までの最高値、底は天井から500日以内の最安値（終値）。2024〜の底は、まだ途中の値です。<br>値段：〜2026/12/4 は Bitstamp の BTC/USD 日足の終値（UTC）、それより後は Hyperliquid の BTC 先物の日足（今日はいまの値段）。過去の形がこれからもくり返すとは限りません。</p>`;
+ v.innerHTML=h;
+ const box=$('#yfig');watchCyc(box,S);
+}
+const fM=x=>Number.isFinite(x)?(x>=10?x.toFixed(1):x.toFixed(2))+'倍':'–';
+function cdate(s,d){const t=new Date((dIdx(s.h)+d)*DAYMS);return `${t.getUTCFullYear()}/${t.getUTCMonth()+1}/${t.getUTCDate()}`}
+function watchCyc(box,S){const old=FIG_RO.get(box.id);if(old)old.disconnect();const ro=new ResizeObserver(()=>drawCyc(box,S));ro.observe(box);FIG_RO.set(box.id,ro)}
+function drawCyc(box,S){
+ const svg=box.querySelector('svg'),tip=box.querySelector('.tip');if(!box.isConnected)return;
+ const W=box.clientWidth,H=box.clientHeight;if(W<50)return;
+ let lo=Infinity,hi=-Infinity;for(const s of S)for(const p of s.pts){lo=Math.min(lo,p[1]);hi=Math.max(hi,p[1])}
+ const L=Math.log10,l0=L(lo)-0.05,l1=L(hi)+0.05;
+ const P={l:40,r:52,t:10,b:22},X=d=>P.l+(W-P.l-P.r)*d/1461,Y=m=>P.t+(H-P.t-P.b)*(l1-L(m))/(l1-l0);
+ let g='';
+ // 目盛り：1・2・5 の倍率
+ const tk=[];for(let e=Math.floor(l0);e<=Math.ceil(l1);e++)for(const m of [1,2,5]){const x=m*10**e;if(L(x)>=l0&&L(x)<=l1)tk.push(x)}
+ for(const m of tk){const y=Y(m).toFixed(1);g+=`<line class="${m===1?'z':'gl'}" x1="${P.l}" x2="${W-P.r}" y1="${y}" y2="${y}"/><text x="${P.l-6}" y="${(+y+4).toFixed(1)}" text-anchor="end">${m>=1?m:m}倍</text>`}
+ for(let yr=0;yr<=4;yr++){const x=X(yr*365.25).toFixed(1);if(yr)g+=`<line class="gl" x1="${x}" x2="${x}" y1="${P.t}" y2="${H-P.b}" stroke-dasharray="2 4"/>`;g+=`<text x="${x}" y="${H-6}" text-anchor="${yr?yr===4?'end':'middle':'start'}">${yr?yr+'年':'半減期'}</text>`}
+ S.forEach((s,i)=>{const cur=i===S.length-1,stp=Math.max(1,Math.round(s.pts.length/ (W*1.5)));
+  g+=`<polyline points="${s.pts.filter((p,j)=>j%stp===0||j===s.pts.length-1).map(p=>X(p[0]).toFixed(1)+','+Y(p[1]).toFixed(1)).join(' ')}" fill="none" stroke="${s.c}" stroke-width="${cur?2.5:1.5}" stroke-linejoin="round" ${cur?'':'opacity=".85"'}/>`;
+  if(s.pk)g+=`<circle cx="${X(s.pk[0]).toFixed(1)}" cy="${Y(s.pk[1]).toFixed(1)}" r="4" fill="${s.c}" stroke="var(--bg)" stroke-width="1.5"/>`;
+  if(s.bt)g+=`<circle cx="${X(s.bt[0]).toFixed(1)}" cy="${Y(s.bt[1]).toFixed(1)}" r="4" fill="var(--bg)" stroke="${s.c}" stroke-width="2"/>`;
+  const e=s.L;g+=`<text x="${(X(e[0])+5).toFixed(1)}" y="${(Y(e[1])+4).toFixed(1)}" style="fill:${s.c};font-weight:600">${s.n.replace('〜','')}</text>`;
+  if(cur)g+=`<circle cx="${X(e[0]).toFixed(1)}" cy="${Y(e[1]).toFixed(1)}" r="5" fill="${s.c}" stroke="var(--bg)" stroke-width="2"/>`;
+ });
+ g+=`<line class="z ch" x1="0" x2="0" y1="${P.t}" y2="${H-P.b}" style="display:none"/><rect class="hit" x="${P.l}" y="0" width="${W-P.l-P.r}" height="${H}" fill="transparent"/>`;
+ svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.innerHTML=g;
+ const hit=svg.querySelector('.hit'),ch=svg.querySelector('.ch');
+ const show=e=>{const b=svg.getBoundingClientRect(),d=Math.max(0,Math.min(1460,Math.round((e.clientX-b.left-P.l)/(W-P.l-P.r)*1461)));
+  const cx=X(d);ch.setAttribute('x1',cx);ch.setAttribute('x2',cx);ch.style.display='';
+  tip.textContent='';const hd=document.createElement('div');hd.className='mu';hd.textContent=`半減期から ${fN(d)}日目（${(d/365).toFixed(1)}年）`;tip.appendChild(hd);
+  for(const s of S){const q=s.pts.find(p=>p[0]>=d);if(!q||q[0]-d>3)continue;
+   const rw=document.createElement('div'),k=document.createElement('i'),bv=document.createElement('b'),sp=document.createElement('span');k.style.background=s.c;bv.textContent=fM(q[1]);sp.textContent=` ${s.n} ${cdate(s,q[0])} ${fUsd(q[2])}`;rw.append(k,bv,sp);tip.appendChild(rw)}
+  tip.hidden=false;const tw=tip.offsetWidth;tip.style.left=Math.max(0,Math.min(W-tw,cx+10>W-tw?cx-tw-10:cx+10))+'px'};
+ hit.addEventListener('pointermove',show);hit.addEventListener('pointerdown',show);
+ hit.addEventListener('pointerleave',()=>{tip.hidden=true;ch.style.display='none'});
+}
 /* ---------- デモトレード（GitHub Actions が state を更新：毎日 17:00・1時間ごと・1分ごと（ほか3つのやり方）） ---------- */
 const RAW='https://raw.githubusercontent.com/hiroism19850420/hiroism19850420.github.io/';
 const DSRC={d:[RAW+'main/hyperliquid/demo/state.json','./demo/state.json'],h:[RAW+'hl-demo-data/state_1h.json','./demo/state_1h.json'],m:[RAW+'hl-demo-1m/state_1m.json','./demo/state_1m.json']};
@@ -825,7 +903,7 @@ function fundHtml(U){
 document.addEventListener('click',e=>{
  const b=e.target.closest('[data-a]');if(b){e.preventDefault();openDetail(b.dataset.a);return}
  const dm=e.target.closest('[data-dm]');if(dm){DSEL=dm.dataset.dm;renderDemo();return}
- const t=e.target.closest('.tab[data-v]');if(t){TAB=t.dataset.v;document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x===t));['list','port','demo','set'].forEach(k=>$('#v-'+k).hidden=k!==TAB);render();if(TAB==='demo')loadDemo().then(()=>{if(TAB==='demo')renderDemo()});window.scrollTo(0,0);return}
+ const t=e.target.closest('.tab[data-v]');if(t){TAB=t.dataset.v;document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x===t));['list','port','demo','cyc','set'].forEach(k=>$('#v-'+k).hidden=k!==TAB);render();if(TAB==='demo')loadDemo().then(()=>{if(TAB==='demo')renderDemo()});if(TAB==='cyc')loadCyc().then(()=>{if(TAB==='cyc')renderCyc()});window.scrollTo(0,0);return}
  const id=e.target.id;
  if(id==='more'){SHOWN+=LIST_STEP;renderList()}
  else if(id==='reload')loadLB(true);
