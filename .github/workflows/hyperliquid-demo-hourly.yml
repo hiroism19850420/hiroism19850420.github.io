@@ -1,0 +1,53 @@
+# Hyperliquid 平均ポートフォリオのデモトレード（1時間ごと）
+# 毎時 0分に hyperliquid/demo/run.py --hourly を実行する。日本時間 12/6 0:00 から30日間。
+# 結果は hl-demo-data ブランチの state_1h.json に保存する（main に毎時コミットしないため）。
+name: hyperliquid-demo-hourly
+on:
+  schedule:
+    - cron: '0 * * * *'
+  workflow_dispatch:
+    inputs:
+      dry:
+        description: 'テスト（保存しない）'
+        type: boolean
+        default: true
+permissions:
+  contents: write
+concurrency:
+  group: hyperliquid-demo-hourly
+  cancel-in-progress: false
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - name: Load data
+        run: |
+          if git fetch -q --depth=1 origin hl-demo-data; then
+            git show FETCH_HEAD:state_1h.json > "$RUNNER_TEMP/state_1h.json"
+          else
+            echo '{"runs":[],"done":false}' > "$RUNNER_TEMP/state_1h.json"
+          fi
+      - name: Run demo
+        run: python3 hyperliquid/demo/run.py --hourly --state "$RUNNER_TEMP/state_1h.json" ${{ (github.event_name == 'workflow_dispatch' && inputs.dry) && '--dry' || '' }}
+      - name: Save result
+        if: github.event_name == 'schedule' || !inputs.dry
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          D="$RUNNER_TEMP/data"
+          if git fetch -q --depth=1 origin hl-demo-data; then
+            git worktree add -q "$D" FETCH_HEAD
+            git -C "$D" checkout -q -B hl-demo-data
+          else
+            git worktree add -q --detach "$D"
+            git -C "$D" checkout -q --orphan hl-demo-data
+            git -C "$D" rm -rq --cached .
+            git -C "$D" clean -fdq
+          fi
+          cp "$RUNNER_TEMP/state_1h.json" "$D/state_1h.json"
+          git -C "$D" add state_1h.json
+          if git -C "$D" diff --cached --quiet; then echo "no change"; exit 0; fi
+          git -C "$D" commit -qm "hourly demo run"
+          git -C "$D" push -q origin HEAD:hl-demo-data

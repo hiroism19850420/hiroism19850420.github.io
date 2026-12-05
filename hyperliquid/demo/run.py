@@ -16,6 +16,7 @@
 - 最初の組み立てを含めて組み替えは最大30回。31回目の実行で最終評価して終了
 
 使い方: python3 run.py [--dry]   （--dry は保存しない）
+      python3 run.py --hourly --state PATH   （1時間ごとのデモ。2026/12/6 0:00（日本時間）から30日間）
 標準ライブラリだけで動く。
 """
 import json, os, sys, time, math, urllib.request, urllib.error, datetime
@@ -352,21 +353,42 @@ def turnover(old, new, nav_ratio):
 
 
 # ---------- 実行 ----------
+HOURLY_START = int(datetime.datetime(2026, 12, 5, 15, 0, tzinfo=datetime.timezone.utc).timestamp() * 1000)  # 日本時間 12/6 0:00
+HOURLY_DAYS = 30
+
+
+def argval(name, default=None):
+    if name in sys.argv:
+        i = sys.argv.index(name)
+        if i + 1 < len(sys.argv):
+            return sys.argv[i + 1]
+    return default
+
+
 def main():
     dry = '--dry' in sys.argv
     force = '--force' in sys.argv
+    hourly = '--hourly' in sys.argv  # 1時間ごとのデモ（毎日のデモとは別のファイル）
+    path = argval('--state', STATE)
     st = {'cfg': CFG, 'runs': [], 'done': False}
-    if os.path.exists(STATE):
-        with open(STATE, encoding='utf-8') as f:
+    if os.path.exists(path):
+        with open(path, encoding='utf-8') as f:
             st = json.load(f)
     if st.get('done'):
         log('終了済み。何もしません。'); return
     runs = st['runs']
     now = int(time.time() * 1000)
-    if runs and now - runs[-1]['t'] < 20 * 3600 * 1000 and not force:
-        log('前回から20時間たっていないので実行しません。'); return
-    rebal_done = sum(1 for r in runs if r.get('w'))
-    last = rebal_done >= CFG['maxRebal']  # 30回組み替えたら、今回は評価して終了
+    if hourly:
+        if now < HOURLY_START - 5 * 60 * 1000 and not force:
+            log('開始前なので実行しません。'); return
+        if runs and now - runs[-1]['t'] < 40 * 60 * 1000 and not force:
+            log('前回から40分たっていないので実行しません。'); return
+        last = bool(runs) and now >= runs[0]['t'] + HOURLY_DAYS * DAY - 30 * 60 * 1000  # 30日たったら評価して終了
+    else:
+        if runs and now - runs[-1]['t'] < 20 * 3600 * 1000 and not force:
+            log('前回から20時間たっていないので実行しません。'); return
+        rebal_done = sum(1 for r in runs if r.get('w'))
+        last = rebal_done >= CFG['maxRebal']  # 30回組み替えたら、今回は評価して終了
     notes = []
     P = prices()
     rec = {'n': len(runs), 't': now}
@@ -390,7 +412,7 @@ def main():
             rec['g1'], rec['gE'] = g1, gE
     if last:
         new_w, new_E, G, lev, ppl = {}, {}, 0, 0, []
-        notes.append('30回の組み替えが終わったので、評価して終了しました')
+        notes.append('30日たったので、評価して終了しました' if hourly else '30回の組み替えが終わったので、評価して終了しました')
     else:
         ppl = pick_top(now)
         new_E, new_w, G, lev = portfolio(ppl)
@@ -411,6 +433,11 @@ def main():
                notes=notes)
     if not rec['w']: rec['w'] = {}
     runs.append(rec)
+    if hourly:  # 回数が多いので、古い記録からは評価に使わない細かいデータを消して小さく保つ
+        for r in runs[:-1]:
+            for k in ('ppl', 'px', 'E'):
+                r.pop(k, None)
+        st['mode'] = 'hourly'
     st['runs'] = runs
     st['cfg'] = CFG
     st['done'] = last
@@ -419,9 +446,9 @@ def main():
     log('top weights:', list(rec['w'].items())[:8])
     if dry:
         log('--dry: 保存しません'); return
-    with open(STATE, 'w', encoding='utf-8') as f:
+    with open(path, 'w', encoding='utf-8') as f:
         json.dump(st, f, ensure_ascii=False, separators=(',', ':'))
-    log('saved', STATE)
+    log('saved', path)
 
 
 if __name__ == '__main__':

@@ -186,7 +186,7 @@ const isAddr=a=>/^0x[0-9a-f]{40}$/.test(String(a||'').toLowerCase());
 function fUsd(x,sign){if(x==null||!Number.isFinite(x))return '–';const a=Math.abs(x);let s;
  if(a>=1e9)s=(a/1e9).toFixed(2)+'B';else if(a>=1e6)s=(a/1e6).toFixed(2)+'M';else if(a>=1e4)s=(a/1e3).toFixed(1)+'K';else s=a.toLocaleString('en-US',{maximumFractionDigits:a<10?2:0});
  return (x<0?'−':(sign&&x>0?'+':''))+'$'+s}
-function fPct(x,sign=true){if(x==null||!Number.isFinite(x))return '–';const v=x*100,a=Math.abs(v);return (v<0?'−':(sign&&v>0?'+':''))+a.toFixed(a>=100?0:1)+'%'}
+function fPct(x,sign=true){if(x==null||!Number.isFinite(x))return '–';const v=x*100,a=Math.abs(v);return (v<0?'−':(sign&&v>0?'+':''))+a.toFixed(a>=100?0:a>0&&a<0.1?3:1)+'%'}
 function fX(x){if(x==null||!Number.isFinite(x))return '–';return (x>=100?x.toFixed(0):x>=10?x.toFixed(1):x.toFixed(2))+'倍'}
 function fN(x,d=0){return Number.isFinite(x)?x.toLocaleString('en-US',{maximumFractionDigits:d}):'–'}
 function fPx(x){return x?Number(x).toLocaleString('en-US',{maximumSignificantDigits:6}):'–'}
@@ -594,80 +594,97 @@ function render(){
  if(TAB==='list')renderList();else if(TAB==='port')renderPort();else if(TAB==='demo')renderDemo();else renderSet();
 }
 
-/* ---------- デモトレード（GitHub Actions が毎日 0:00 に state.json を更新） ---------- */
-const DEMO_URLS=['https://raw.githubusercontent.com/hiroism19850420/hiroism19850420.github.io/main/hyperliquid/demo/state.json','./demo/state.json'];
-let DEMO=null,DEMO_ERR=null,DEMO_T=0,DEMO_RO=null;
+/* ---------- デモトレード（GitHub Actions が state を更新：毎日 0:00 と 1時間ごと） ---------- */
+const RAW='https://raw.githubusercontent.com/hiroism19850420/hiroism19850420.github.io/';
+const DSRC={d:[RAW+'main/hyperliquid/demo/state.json','./demo/state.json'],h:[RAW+'hl-demo-data/state_1h.json','./demo/state_1h.json']};
+const DM={d:{n:'毎日 0:00',c:'var(--s1)'},h:{n:'1時間ごと',c:'var(--s2)'}};
+let DEMOS={d:null,h:null},DEMO_T=0,DEMO_ERR=null,DSEL='d';
+async function getJ(urls){for(const u of urls){try{const r=await fetch(u+(u.startsWith('http')?'?t='+Date.now():''),{cache:'no-store'});if(r.ok)return await r.json()}catch(e){DEMO_ERR=e}}return null}
 async function loadDemo(){
- if(DEMO&&Date.now()-DEMO_T<5*60e3)return;
- for(const u of DEMO_URLS){
-  try{const r=await fetch(u+(u.startsWith('http')?'?t='+Date.now():''),{cache:'no-store'});if(!r.ok)continue;DEMO=await r.json();DEMO_ERR=null;DEMO_T=Date.now();return}
-  catch(e){DEMO_ERR=e}
- }
- if(!DEMO)DEMO_ERR=DEMO_ERR||new Error('デモのデータがまだありません');
+ if(DEMO_T&&Date.now()-DEMO_T<5*60e3)return;
+ const [d,h]=await Promise.all([getJ(DSRC.d),getJ(DSRC.h)]);
+ DEMOS={d,h};DEMO_T=Date.now();
 }
 function maxDD(a){let pk=-Infinity,dd=0;for(const x of a){pk=Math.max(pk,x);dd=Math.min(dd,x/pk-1)}return dd}
+function dstat(D){
+ const R=D&&Array.isArray(D.runs)?D.runs:[];if(!R.length)return null;const L=R[R.length-1];
+ return {R,L,done:!!D.done,n1:L.nav1-1,nE:L.navE-1,dd1:maxDD(R.map(r=>r.nav1)),ddE:maxDD(R.map(r=>r.navE)),
+  fee:R.reduce((s,r)=>s+(r.fee1||0),0),fund:R.reduce((s,r)=>s+(r.f1||0),0),reb:R.filter(r=>r.w&&Object.keys(r.w).length).length,days:(L.t-R[0].t)/DAY};
+}
 function renderDemo(){
  const v=$('#v-demo');
- const key=DEMO?String(DEMO_T):'none:'+!!DEMO_ERR;if(v.dataset.k===key)return;v.dataset.k=key;
- const intro=`<h2>平均ポートフォリオのデモトレード</h2><p class="note">毎日 日本時間 0:00 に、上位10人の平均ポートフォリオ（一人ひとりを1倍にそろえて平均。建玉の大きい順に10銘柄。建玉がない人の分は現金）を組み直したら（リバランス）どうなるかを、実際のお金を使わずに記録します。組み替えは最大30回。手数料0.045%とファンディングを入れて計算します。</p>`;
- if(!DEMO){v.innerHTML=intro+`<p class="ld">${DEMO_ERR?esc(explain(DEMO_ERR)):'読み込み中…'}</p>`;return}
- const R=Array.isArray(DEMO.runs)?DEMO.runs:[],cfg=DEMO.cfg||{},MAXR=cfg.maxRebal||30;
- if(!R.length){v.innerHTML=intro+'<p class="ld">まだ始まっていません。最初の組み立ては次の日本時間 0:00 です（GitHubの混み具合で数分〜数十分遅れることがあります）。</p>';return}
- const last=R[R.length-1],reb=R.filter(r=>r.w&&Object.keys(r.w).length).length;
- const n1=R.map(r=>r.nav1),nE=R.map(r=>r.navE),days=Math.round((last.t-R[0].t)/DAY);
- const st=DEMO.done?`終了しました（${fD(R[0].t)}〜${fD(last.t)}）`:`実行中：組み替え ${reb}/${MAXR}回 ・ 次は日本時間 0:00`;
- let h=intro+`<p class="note"><b class="${DEMO.done?'':'up'}">${st}</b> ・ 最終更新 ${fT(last.t)}</p>
+ const key=DEMO_T+':'+DSEL;if(v.dataset.k===key)return;v.dataset.k=key;
+ let h=`<h2>平均ポートフォリオのデモトレード</h2><p class="note">上位10人の平均ポートフォリオ（一人ひとりを1倍にそろえて平均。建玉の大きい順に10銘柄。建玉がない人の分は現金）を、実際のお金を使わずに持ったことにして記録します。組み替えのたびに成り行き（テイカー）手数料 0.045% を払い、ファンディングも入れて計算します。<br>・毎日 0:00：日本時間 0:00 に組み替え。最大30回<br>・1時間ごと：毎時 0分に組み替え。12/6 0:00 から30日間（約720回）</p>`;
+ if(!DEMO_T){v.innerHTML=h+'<p class="ld">読み込み中…</p>';return}
+ const st={d:dstat(DEMOS.d),h:dstat(DEMOS.h)};
+ if(!st.d&&!st.h&&DEMO_ERR&&!DEMOS.d&&!DEMOS.h){v.innerHTML=h+`<p class="ld">${esc(explain(DEMO_ERR))}</p>`;return}
+ // 比べる
+ const row=k=>{const x=st[k];if(!x)return `<tr><td>${DM[k].n}</td><td class="l">開始前</td><td></td><td></td><td></td><td></td><td></td></tr>`;
+  return `<tr><td><i style="display:inline-block;width:12px;height:2px;vertical-align:middle;margin-right:6px;background:${DM[k].c}"></i>${DM[k].n}</td><td class="l">${x.done?'終了':'実行中'}</td><td class="${cls(x.n1)}"><b>${fPct(x.n1)}</b></td><td class="${cls(x.nE)}">${fPct(x.nE)}</td><td>${fPct(-x.fee)}</td><td class="${cls(x.fund)}">${fPct(x.fund)}</td><td>${fN(x.reb)}回</td></tr>`};
+ h+=`<h3>比べる</h3><div class="scroll"><table><thead><tr><th>組み替え</th><th>状態</th><th>1倍 累計</th><th>同じ大きさ 累計</th><th>手数料の合計</th><th>Funding の合計</th><th>組み替え</th></tr></thead><tbody>${row('d')}${row('h')}</tbody></table></div>
+<p class="note">手数料と Funding は「1倍」の場合の、資金に対する割合の合計です。</p>`;
+ if(st.d||st.h){
+  h+=`<div class="lg">${['d','h'].filter(k=>st[k]).map(k=>`<span><i style="background:${DM[k].c}"></i>${DM[k].n}（1倍）</span>`).join('')}</div>
+<div class="fig" id="cfig"><svg role="img" aria-label="毎日と1時間ごとの累計リターンの比較"></svg><div class="tip" hidden></div></div>`;
+ }else h+='<p class="ld">まだ始まっていません。最初の組み立ては 12/6 0:00（日本時間）です。GitHubの混み具合で数分〜数十分遅れることがあります。</p>';
+ // 詳細
+ h+=`<div class="tabs" style="margin-top:14px">${['d','h'].map(k=>`<button class="tab${DSEL===k?' on':''}" type="button" data-dm="${k}">${DM[k].n}の詳細</button>`).join('')}</div>`;
+ const x=st[DSEL],mc=DM[DSEL].c;
+ if(!x){h+='<p class="ld">まだ始まっていません。</p>'}
+ else{
+  const R=x.R,L=x.L,hr=DSEL==='h';
+  h+=`<p class="note"><b class="${x.done?'':'up'}">${x.done?'終了しました':'実行中'}</b> ・ ${fT(R[0].t)}〜${fT(L.t)} ・ 組み替え ${fN(x.reb)}回</p>
 <div class="kv">
-<div><small>1倍で持った場合</small><b class="${cls(last.nav1-1)}">${fPct(last.nav1-1)}</b></div>
-<div><small>同じ大きさ（10人の平均レバ）</small><b class="${cls(last.navE-1)}">${fPct(last.navE-1)}</b></div>
-<div><small>経過</small><b>${days}日</b></div>
-<div><small>最大の下落（1倍 / 同じ大きさ）</small><b>${fPct(maxDD(n1),false).replace('−','')} / ${fPct(maxDD(nE),false).replace('−','')}</b></div></div>
-<div class="lg"><span><i style="background:var(--s1)"></i>1倍で持った場合</span><span><i style="background:var(--s2)"></i>同じ大きさ（上位10人の平均レバ）</span></div>
-<div class="fig" id="dfig"><svg id="dsvg" role="img" aria-label="デモトレードの累計リターン"></svg><div class="tip" id="dtip" hidden></div></div>
-<p class="note">横軸は開始からの日数（0〜30日）、縦軸は累計リターン。指でなぞると各日の値が出ます。</p>`;
- // 毎日の結果
- const rows=R.map((r,i)=>{const p=i?R[i-1]:null;const d1=p?r.nav1/p.nav1-1:r.nav1-1,dE=p&&p.navE>0?r.navE/p.navE-1:r.navE-1;
-  return `<tr><td>${fT(r.t)}</td><td>${i?i+'日目':'開始'}</td><td class="${cls(d1)}">${fPct(d1)}</td><td class="${cls(r.nav1-1)}">${fPct(r.nav1-1)}</td><td class="${cls(dE)}">${fPct(dE)}</td><td class="${cls(r.navE-1)}">${fPct(r.navE-1)}</td><td class="${cls(r.f1||0)}">${r.f1!=null?fPct(r.f1):''}</td><td>${fPct(-(r.fee1||0))}</td><td>${Object.keys(r.w||{}).length}</td><td class="l wr">${(r.notes||[]).map(esc).join(' / ')}</td></tr>`}).reverse();
- h+=`<h3>毎日の結果</h3><div class="scroll"><table><thead><tr><th>日時</th><th></th><th>1倍 日次</th><th>1倍 累計</th><th>同じ大きさ 日次</th><th>累計</th><th>うちFunding</th><th>手数料</th><th>銘柄数</th><th>メモ</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>
-<p class="note">「日次」はその日の0:00から次の0:00まで。Funding と手数料は1倍の場合の値です。</p>`;
- // 今の中身
- const W=Object.entries(last.w||{});
- if(W.length){const E=last.E||{};
-  h+=`<h3>いまの中身（${fT(last.t)} に組み替え）</h3><div class="kv"><div><small>同じ大きさのレバレッジ</small><b>${fX(last.G)}</b></div><div><small>上位10人の実質レバの平均</small><b>${fX(last.lev)}</b></div></div>
-<p class="note">現金 ${fPct(Math.max(0,1-W.reduce((a,[,x])=>a+Math.abs(x),0)),false)}（1倍の場合）</p><div class="scroll"><table><thead><tr><th>銘柄</th><th>方向</th><th>1倍の比率</th><th>平均レバで持つと</th></tr></thead><tbody>${W.slice(0,25).map(([c,x])=>`<tr><td>${esc(c)}</td><td class="${cls(x)}">${x>0?'ロング':'ショート'}</td><td class="${cls(x)}"><b>${fPct(Math.abs(x),false)}</b></td><td>${fPct(Math.abs(E[c]||0),false)}</td></tr>`).join('')}</tbody></table></div>`;
-  if(W.length>25)h+=`<p class="note">ほか ${W.length-25}銘柄</p>`;
- }else if(!DEMO.done)h+='<p class="note">いまはノーポジションです。</p>';
- if((last.ppl||[]).length)h+=`<h3>選ばれた人（${fT(last.t)}）</h3>`+last.ppl.map(p=>`<button class="xr" type="button" data-a="${esc(p.a)}"><span class="ad">${short(p.a)}</span><span>スコア ${esc(p.sc)} ・ 実質レバ ${fX(num(p.lev))} ・ 口座 ${fUsd(num(p.av))}</span></button>`).join('');
- h+=`<p class="note">計算の前提：価格は仲値で売買できたとする（スリッページなし）。手数料は売買額の0.045%。ファンディングは1時間ごとの率の合計×建玉。清算は毎日0:00の時点でしか判定しません（日中の急変で本当なら清算されている場合も、ここでは続きます）。実行はGitHub Actionsで、時刻は数分〜数十分遅れることがあります。</p>`;
- v.innerHTML=h;
- const box=$('#dfig');if(DEMO_RO)DEMO_RO.disconnect();DEMO_RO=new ResizeObserver(drawDemo);DEMO_RO.observe(box);
-}
-function drawDemo(){
- const box=$('#dfig'),svg=$('#dsvg'),tip=$('#dtip');if(!box||!DEMO)return;
- const R=DEMO.runs||[],W=box.clientWidth,H=box.clientHeight;if(!R.length||W<50)return;
- const t0=R[0].t,dx=r=>(r.t-t0)/DAY;
- const S=[{k:'nav1',c:'var(--s1)',n:'1倍'},{k:'navE',c:'var(--s2)',n:'同じ大きさ'}];
- let lo=0,hi=0;for(const r of R)for(const s of S){lo=Math.min(lo,r[s.k]-1);hi=Math.max(hi,r[s.k]-1)}
- if(hi-lo<0.04){const m=(hi+lo)/2;hi=m+0.02;lo=m-0.02}
- const step=[0.005,0.01,0.02,0.05,0.1,0.2,0.5,1].find(x=>(hi-lo)/x<=5)||1;
- lo=Math.floor(lo/step)*step;hi=Math.ceil(hi/step)*step;
- const P={l:44,r:W<520?12:70,t:10,b:22},xmax=Math.max(30,dx(R[R.length-1]));
- const X=d=>P.l+(W-P.l-P.r)*d/xmax,Y=v=>P.t+(H-P.t-P.b)*(hi-v)/(hi-lo);
- let g='';
- for(let v=lo;v<=hi+1e-9;v+=step){const y=Y(v).toFixed(1);g+=`<line class="${Math.abs(v)<1e-9?'z':'gl'}" x1="${P.l}" x2="${W-P.r}" y1="${y}" y2="${y}"/><text x="${P.l-6}" y="${(+y+4).toFixed(1)}" text-anchor="end">${fPct(v)}</text>`}
- for(const d of [0,10,20,30])g+=`<text x="${X(d).toFixed(1)}" y="${H-6}" text-anchor="middle">${d}日</text>`;
- for(const s of S){const pts=R.map(r=>`${X(dx(r)).toFixed(1)},${Y(r[s.k]-1).toFixed(1)}`);
-  g+=pts.length>1?`<polyline points="${pts.join(' ')}" fill="none" stroke="${s.c}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`:'';
-  const lr=R[R.length-1];g+=`<circle cx="${X(dx(lr)).toFixed(1)}" cy="${Y(lr[s.k]-1).toFixed(1)}" r="4" fill="${s.c}" stroke="var(--bg)" stroke-width="2"/>`;
-  if(W>=520)g+=`<text x="${(X(dx(lr))+8).toFixed(1)}" y="${(Y(lr[s.k]-1)+4).toFixed(1)}" style="fill:var(--ink)">${s.n} ${fPct(lr[s.k]-1)}</text>`;
+<div><small>1倍で持った場合</small><b class="${cls(x.n1)}">${fPct(x.n1)}</b></div>
+<div><small>同じ大きさ（10人の平均レバ）</small><b class="${cls(x.nE)}">${fPct(x.nE)}</b></div>
+<div><small>最大の下落（1倍 / 同じ大きさ）</small><b>${fPct(-x.dd1,false)} / ${fPct(-x.ddE,false)}</b></div>
+<div><small>手数料の合計（1倍）</small><b>${fPct(-x.fee)}</b></div></div>
+<div class="lg"><span><i style="background:${mc}"></i>1倍</span><span><i style="background:repeating-linear-gradient(90deg,${mc} 0 4px,transparent 4px 7px)"></i>同じ大きさ</span></div>
+<div class="fig" id="dfig"><svg role="img" aria-label="${DM[DSEL].n}の累計リターン"></svg><div class="tip" hidden></div></div>`;
+  const lim=hr?48:R.length,idx=R.map((r,i)=>i).slice(-lim).reverse();
+  h+=`<h3>${hr?'直近48回の結果':'毎日の結果'}</h3><div class="scroll"><table><thead><tr><th>日時</th><th></th><th>1倍 その回</th><th>1倍 累計</th><th>同じ大きさ その回</th><th>累計</th><th>うちFunding</th><th>手数料</th><th>銘柄数</th><th>メモ</th></tr></thead><tbody>${idx.map(i=>{const r=R[i],p=i?R[i-1]:null;const d1=p?r.nav1/p.nav1-1:r.nav1-1,dE=p&&p.navE>0?r.navE/p.navE-1:r.navE-1;
+   return `<tr><td>${fT(r.t)}</td><td>${i?i+'回目':'開始'}</td><td class="${cls(d1)}">${fPct(d1)}</td><td class="${cls(r.nav1-1)}">${fPct(r.nav1-1)}</td><td class="${cls(dE)}">${fPct(dE)}</td><td class="${cls(r.navE-1)}">${fPct(r.navE-1)}</td><td class="${cls(r.f1||0)}">${r.f1!=null?fPct(r.f1):''}</td><td>${fPct(-(r.fee1||0))}</td><td>${Object.keys(r.w||{}).length}</td><td class="l wr">${(r.notes||[]).map(esc).join(' / ')}</td></tr>`}).join('')}</tbody></table></div>
+<p class="note">「その回」は前の組み替えから今回までの損益。Funding と手数料は1倍の場合の値です。</p>`;
+  const W=Object.entries(L.w||{});
+  if(W.length){const E=L.E||{};
+   h+=`<h3>いまの中身（${fT(L.t)} に組み替え）</h3><p class="note">現金 ${fPct(Math.max(0,1-W.reduce((a,[,q])=>a+Math.abs(q),0)),false)}（1倍の場合）・ 同じ大きさのレバレッジ ${fX(L.G)}</p>
+<div class="scroll"><table><thead><tr><th>銘柄</th><th>方向</th><th>1倍の比率</th><th>平均レバで持つと</th></tr></thead><tbody>${W.map(([c,q])=>`<tr><td>${esc(c)}</td><td class="${cls(q)}">${q>0?'ロング':'ショート'}</td><td class="${cls(q)}"><b>${fPct(Math.abs(q),false)}</b></td><td>${fPct(Math.abs(E[c]||0),false)}</td></tr>`).join('')}</tbody></table></div>`;
+  }else if(!x.done)h+='<p class="note">いまはノーポジションです。</p>';
+  if((L.ppl||[]).length)h+=`<h3>選ばれた人（${fT(L.t)}）</h3>`+L.ppl.map(p=>`<button class="xr" type="button" data-a="${esc(p.a)}"><span class="ad">${short(p.a)}</span><span>スコア ${esc(p.sc)} ・ 実質レバ ${fX(num(p.lev))} ・ 口座 ${fUsd(num(p.av))}</span></button>`).join('');
  }
- g+=`<line id="dch" class="z" x1="0" x2="0" y1="${P.t}" y2="${H-P.b}" style="display:none"/><rect id="dhit" x="${P.l}" y="0" width="${W-P.l-P.r}" height="${H}" fill="transparent"/>`;
+ h+=`<p class="note">計算の前提：成り行きで、その時点の仲値で売買できたとする（板の厚さによる滑りは入れていない）。手数料は売買額の0.045%（テイカーの基本料率）。ファンディングは1時間ごとの率の合計×建玉。清算は組み替えの時点でしか判定しません。実行はGitHub Actionsで、時刻は数分〜数十分遅れたり、混雑で1回抜けたりすることがあります（抜けた分は次の回にまとめて評価）。</p>`;
+ v.innerHTML=h;
+ const t0=Math.min(...['d','h'].filter(k=>st[k]).map(k=>st[k].R[0].t));
+ const c1=$('#cfig');if(c1)watchFig(c1,()=>['d','h'].map(k=>st[k]?{n:DM[k].n,c:DM[k].c,pts:st[k].R.map(r=>[(r.t-t0)/DAY,r.nav1-1,r.t])}:null).filter(Boolean));
+ const c2=$('#dfig');if(c2&&x)watchFig(c2,()=>[{n:'1倍',c:mc,pts:x.R.map(r=>[(r.t-x.R[0].t)/DAY,r.nav1-1,r.t])},{n:'同じ大きさ',c:mc,dash:true,pts:x.R.map(r=>[(r.t-x.R[0].t)/DAY,r.navE-1,r.t])}]);
+}
+const FIG_RO=new Map();
+function watchFig(box,get){const old=FIG_RO.get(box.id);if(old)old.disconnect();const ro=new ResizeObserver(()=>drawLines(box,get()));ro.observe(box);FIG_RO.set(box.id,ro)}
+function drawLines(box,S2){
+ const svg=box.querySelector('svg'),tip=box.querySelector('.tip');if(!box.isConnected)return;
+ const W=box.clientWidth,H=box.clientHeight;if(W<50||!S2.length)return;
+ let lo=0,hi=0,xm=0;for(const s of S2)for(const [x,y] of s.pts){lo=Math.min(lo,y);hi=Math.max(hi,y);xm=Math.max(xm,x)}
+ if(hi-lo<0.04){const m=(hi+lo)/2;hi=m+0.02;lo=m-0.02}
+ const step=[0.005,0.01,0.02,0.05,0.1,0.2,0.5,1].find(q=>(hi-lo)/q<=5)||1;
+ lo=Math.floor(lo/step)*step;hi=Math.ceil(hi/step)*step;
+ const P={l:44,r:12,t:10,b:22},xmax=Math.max(30,xm);
+ const X=d=>P.l+(W-P.l-P.r)*d/xmax,Y=q=>P.t+(H-P.t-P.b)*(hi-q)/(hi-lo);
+ let g='';
+ for(let q=lo;q<=hi+1e-9;q+=step){const y=Y(q).toFixed(1);g+=`<line class="${Math.abs(q)<1e-9?'z':'gl'}" x1="${P.l}" x2="${W-P.r}" y1="${y}" y2="${y}"/><text x="${P.l-6}" y="${(+y+4).toFixed(1)}" text-anchor="end">${fPct(q)}</text>`}
+ for(const d of [0,10,20,30])g+=`<text x="${X(d).toFixed(1)}" y="${H-6}" text-anchor="middle">${d}日</text>`;
+ for(const s of S2){
+  if(s.pts.length>1)g+=`<polyline points="${s.pts.map(([x,y])=>X(x).toFixed(1)+','+Y(y).toFixed(1)).join(' ')}" fill="none" stroke="${s.c}" stroke-width="2" ${s.dash?'stroke-dasharray="5 4"':''} stroke-linejoin="round" stroke-linecap="round"/>`;
+  const [lx,ly]=s.pts[s.pts.length-1];g+=`<circle cx="${X(lx).toFixed(1)}" cy="${Y(ly).toFixed(1)}" r="4" fill="${s.dash?'var(--bg)':s.c}" stroke="${s.dash?s.c:'var(--bg)'}" stroke-width="2"/>`;
+ }
+ g+=`<line class="z ch" x1="0" x2="0" y1="${P.t}" y2="${H-P.b}" style="display:none"/><rect class="hit" x="${P.l}" y="0" width="${W-P.l-P.r}" height="${H}" fill="transparent"/>`;
  svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.innerHTML=g;
- const hit=svg.querySelector('#dhit'),ch=svg.querySelector('#dch');
- const show=e=>{const b=svg.getBoundingClientRect(),x=e.clientX-b.left;let bi=0,bd=Infinity;R.forEach((r,i)=>{const d=Math.abs(X(dx(r))-x);if(d<bd){bd=d;bi=i}});
-  const r=R[bi],cx=X(dx(r));ch.setAttribute('x1',cx);ch.setAttribute('x2',cx);ch.style.display='';
-  tip.textContent='';const hd=document.createElement('div');hd.className='mu';hd.textContent=`${fT(r.t)}（${bi?bi+'日目':'開始'}）`;tip.appendChild(hd);
-  for(const s of S){const row=document.createElement('div'),k=document.createElement('i'),bv=document.createElement('b');k.style.background=s.c;bv.textContent=fPct(r[s.k]-1);row.append(k,bv,document.createTextNode(' '+s.n));tip.appendChild(row)}
+ const hit=svg.querySelector('.hit'),ch=svg.querySelector('.ch');
+ const show=e=>{const b=svg.getBoundingClientRect(),xd=(e.clientX-b.left-P.l)/(W-P.l-P.r)*xmax;
+  let best=null;for(const s of S2)for(const p of s.pts)if(!best||Math.abs(p[0]-xd)<Math.abs(best[0]-xd))best=p;if(!best)return;
+  const cx=X(best[0]);ch.setAttribute('x1',cx);ch.setAttribute('x2',cx);ch.style.display='';
+  tip.textContent='';const hd=document.createElement('div');hd.className='mu';hd.textContent=`${fT(best[2])}（${best[0].toFixed(1)}日目）`;tip.appendChild(hd);
+  for(const s of S2){let q=null;for(const p of s.pts){if(p[0]<=best[0]+1e-9)q=p;else break}if(!q)continue;
+   const rw=document.createElement('div'),k=document.createElement('i'),bv=document.createElement('b');k.style.background=s.c;if(s.dash)k.style.opacity='.6';bv.textContent=fPct(q[1]);rw.append(k,bv,document.createTextNode(' '+s.n));tip.appendChild(rw)}
   tip.hidden=false;const tw=tip.offsetWidth;tip.style.left=Math.max(0,Math.min(W-tw,cx+10>W-tw?cx-tw-10:cx+10))+'px'};
  hit.addEventListener('pointermove',show);hit.addEventListener('pointerdown',show);
  hit.addEventListener('pointerleave',()=>{tip.hidden=true;ch.style.display='none'});
@@ -779,7 +796,8 @@ function fundHtml(U){
 /* ---------- 操作 ---------- */
 document.addEventListener('click',e=>{
  const b=e.target.closest('[data-a]');if(b){e.preventDefault();openDetail(b.dataset.a);return}
- const t=e.target.closest('.tab');if(t){TAB=t.dataset.v;document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x===t));['list','port','demo','set'].forEach(k=>$('#v-'+k).hidden=k!==TAB);render();if(TAB==='demo')loadDemo().then(()=>{if(TAB==='demo')renderDemo()});window.scrollTo(0,0);return}
+ const dm=e.target.closest('[data-dm]');if(dm){DSEL=dm.dataset.dm;renderDemo();return}
+ const t=e.target.closest('.tab[data-v]');if(t){TAB=t.dataset.v;document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x===t));['list','port','demo','set'].forEach(k=>$('#v-'+k).hidden=k!==TAB);render();if(TAB==='demo')loadDemo().then(()=>{if(TAB==='demo')renderDemo()});window.scrollTo(0,0);return}
  const id=e.target.id;
  if(id==='more'){SHOWN+=LIST_STEP;renderList()}
  else if(id==='reload')loadLB(true);
