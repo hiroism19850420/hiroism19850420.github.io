@@ -599,7 +599,7 @@ function render(){
 /* ---------- BTC の4年サイクル（半減期を0日目・その日の値段を1倍にそろえて重ねる。ログ） ---------- */
 const CYCS=[{n:'2012〜',h:'2012-11-28',c:'var(--s4)'},{n:'2016〜',h:'2016-07-09',c:'var(--s1)'},{n:'2020〜',h:'2020-05-11',c:'var(--s2)'},{n:'2024〜',h:'2024-04-20',c:'var(--s3)'}];
 let CYDS={},CYD=null,CYC_ERR=null,CYCOIN='BTC';
-const CYNM={BTC:'BTC',ETH:'ETH',SPX:'S&P 500'},cyP=p=>CYCOIN==='SPX'?fN(p):fUsd(p);
+const CYNM={BTC:'BTC',ETH:'ETH',SPX:'S&P 500',DJI:'ダウ',NASDAQ:'ナスダック',GOLD:'ゴールド'},CYHL=k=>k==='BTC'||k==='ETH',cyP=p=>CYHL(CYCOIN)||CYCOIN==='GOLD'?fUsd(p):fN(p);
 const DAYMS=864e5,dIdx=s=>Math.round(Date.parse(s+'T00:00:00Z')/DAYMS);
 async function loadCyc(){
  const coin=CYCOIN;CYD=CYDS[coin]||null;
@@ -608,7 +608,7 @@ async function loadCyc(){
   const r=await fetch('./'+coin.toLowerCase()+'_daily.json',{cache:'no-cache'});if(!r.ok)throw new Error('価格データを読めませんでした（'+r.status+'）');
   const j=await r.json(),b=dIdx(j.t0),c=j.c.slice();
   // ファイルより新しい日は Hyperliquid の BTC 日足でつなぐ（今日はいまの値段）
-  if(coin!=='SPX')try{const st=(b+c.length)*DAYMS,k=await api({type:'candleSnapshot',req:{coin,interval:'1d',startTime:st,endTime:Date.now()}},{prio:0,w:20});
+  if(CYHL(coin))try{const st=(b+c.length)*DAYMS,k=await api({type:'candleSnapshot',req:{coin,interval:'1d',startTime:st,endTime:Date.now()}},{prio:0,w:20});
    for(const x of k||[]){const i=Math.round(x.t/DAYMS)-b;if(i>=c.length-1&&i<c.length+400){while(c.length<i)c.push(null);c[i]=num(x.c)}}}catch(e){CYC_ERR=e}
   CYD=CYDS[coin]={b,c,at:Date.now(),last:b+c.length-1,src:j.src};
  }catch(e){CYC_ERR=e}
@@ -624,8 +624,8 @@ function cycData(){
 function renderCyc(){
  const v=$('#v-cyc');
  const E=CYCOIN!=='BTC',NM=CYNM[CYCOIN];
- let h=`<div class="tabs" style="margin-top:6px">${['BTC','ETH','SPX'].map(k=>`<button class="tab${CYCOIN===k?' on':''}" type="button" data-cy="${k}">${CYNM[k]}</button>`).join('')}</div>
-<h2>${NM} の4年サイクル</h2><p class="note">${E?`${NM} には半減期がないので、BTC の半減期（${CYCOIN==='SPX'?'2012/11/28・':''}2016/7/9・2020/5/11・2024/4/20）`:'半減期（約4年ごとに、新しく生まれる BTC が半分になる日）'}を0日目にそろえ、その日の値段を1倍として、4年ずつ重ねています。縦軸はログ（同じ幅＝同じ倍率）。</p>`;
+ let h=`<div class="tabs" style="margin-top:6px;display:grid;grid-template-columns:repeat(3,1fr)">${Object.keys(CYNM).map(k=>`<button class="tab${CYCOIN===k?' on':''}" type="button" data-cy="${k}">${CYNM[k]}</button>`).join('')}</div>
+<h2>${NM} の4年サイクル</h2><p class="note">${E?`${NM} には半減期がないので、BTC の半減期（${CYHL(CYCOIN)?'':'2012/11/28・'}2016/7/9・2020/5/11・2024/4/20）`:'半減期（約4年ごとに、新しく生まれる BTC が半分になる日）'}を0日目にそろえ、その日の値段を1倍として、4年ずつ重ねています。縦軸はログ（同じ幅＝同じ倍率）。</p>`;
  if(!CYD){v.innerHTML=h+`<p class="ld">${CYC_ERR?esc(explain(CYC_ERR)):'読み込み中…'}</p>`;return}
  const S=cycData(),cur=S[S.length-1],dd=cur.L[0];
  h+=`<div class="lg">${S.map(s=>`<span><i style="background:${s.c}"></i>${s.n}（${s.h.replace(/-/g,'/')}）</span>`).join('')}<span><i style="background:var(--mu);height:8px;width:8px;border-radius:50%"></i>天井</span><span><i style="border:2px solid var(--mu);height:8px;width:8px;border-radius:50%;background:transparent;box-sizing:border-box"></i>底</span></div>
@@ -639,7 +639,7 @@ function renderCyc(){
 <td>${pk&&bt?`<b class="dn">${fPct(bt[1]/pk[1]-1)}</b><br><small class="mu">${fN(bt[0]-pk[0])}日</small>`:'–'}</td>
 <td>${end?fM(end[1]):`<small class="mu">いま ${fM(s.L[1])}</small>`}</td></tr>`};
  h+=`<h3>サイクルごとのまとめ</h3><div class="scroll"><table><thead><tr><th>サイクル</th><th>半減期の値段</th><th>天井</th><th>底</th><th>天井→底</th><th>4年後</th></tr></thead><tbody>${S.map(row).join('')}</tbody></table></div>
-<p class="note">天井は半減期から1000日までの最高値、底は天井から500日以内の最安値（終値）。2024〜の底は、まだ途中の値です。<br>値段：〜2026/12/4 は ${esc(CYD.src||'')}${CYCOIN==='SPX'?'。':`、それより後は Hyperliquid の ${CYCOIN} 先物の日足（今日はいまの値段）。`}過去の形がこれからもくり返すとは限りません。</p>`;
+<p class="note">天井は半減期から1000日までの最高値、底は天井から500日以内の最安値（終値）。2024〜の底は、まだ途中の値です。<br>値段：〜2026/12/4 は ${esc(CYD.src||'')}${!CYHL(CYCOIN)?'。':`、それより後は Hyperliquid の ${CYCOIN} 先物の日足（今日はいまの値段）。`}過去の形がこれからもくり返すとは限りません。</p>`;
  v.innerHTML=h;
  const box=$('#yfig');watchCyc(box,S);
 }
@@ -657,11 +657,14 @@ function drawCyc(box,S){
  const tk=[];for(let e=Math.floor(l0);e<=Math.ceil(l1);e++)for(const m of [1,2,5]){const x=m*10**e;if(L(x)>=l0&&L(x)<=l1)tk.push(x)}
  for(const m of tk){const y=Y(m).toFixed(1);g+=`<line class="${m===1?'z':'gl'}" x1="${P.l}" x2="${W-P.r}" y1="${y}" y2="${y}"/><text x="${P.l-6}" y="${(+y+4).toFixed(1)}" text-anchor="end">${m>=1?m:m}倍</text>`}
  for(let yr=0;yr<=4;yr++){const x=X(yr*365.25).toFixed(1);if(yr)g+=`<line class="gl" x1="${x}" x2="${x}" y1="${P.t}" y2="${H-P.b}" stroke-dasharray="2 4"/>`;g+=`<text x="${x}" y="${H-6}" text-anchor="${yr?yr===4?'end':'middle':'start'}">${yr?yr+'年':'半減期'}</text>`}
+ // 右端のラベルが重ならないように、14px ずつ離す
+ const LY=S.map(s=>Y(s.L[1])+4),ord=S.map((s,i)=>i).filter(i=>i<S.length-1).sort((p,q)=>LY[p]-LY[q]);
+ for(let k=1;k<ord.length;k++)if(LY[ord[k]]-LY[ord[k-1]]<14)LY[ord[k]]=LY[ord[k-1]]+14;
  S.forEach((s,i)=>{const cur=i===S.length-1,stp=Math.max(1,Math.round(s.pts.length/ (W*1.5)));
   g+=`<polyline points="${s.pts.filter((p,j)=>j%stp===0||j===s.pts.length-1).map(p=>X(p[0]).toFixed(1)+','+Y(p[1]).toFixed(1)).join(' ')}" fill="none" stroke="${s.c}" stroke-width="${cur?2.5:1.5}" stroke-linejoin="round" ${cur?'':'opacity=".85"'}/>`;
   if(s.pk)g+=`<circle cx="${X(s.pk[0]).toFixed(1)}" cy="${Y(s.pk[1]).toFixed(1)}" r="4" fill="${s.c}" stroke="var(--bg)" stroke-width="1.5"/>`;
   if(s.bt)g+=`<circle cx="${X(s.bt[0]).toFixed(1)}" cy="${Y(s.bt[1]).toFixed(1)}" r="4" fill="var(--bg)" stroke="${s.c}" stroke-width="2"/>`;
-  const e=s.L;g+=`<text x="${(X(e[0])+5).toFixed(1)}" y="${(Y(e[1])+4).toFixed(1)}" style="fill:${s.c};font-weight:600">${s.n.replace('〜','')}</text>`;
+  const e=s.L;g+=`<text x="${(X(e[0])+5).toFixed(1)}" y="${LY[i].toFixed(1)}" style="fill:${s.c};font-weight:600">${s.n.replace('〜','')}</text>`;
   if(cur)g+=`<circle cx="${X(e[0]).toFixed(1)}" cy="${Y(e[1]).toFixed(1)}" r="5" fill="${s.c}" stroke="var(--bg)" stroke-width="2"/>`;
  });
  g+=`<line class="z ch" x1="0" x2="0" y1="${P.t}" y2="${H-P.b}" style="display:none"/><rect class="hit" x="${P.l}" y="0" width="${W-P.l-P.r}" height="${H}" fill="transparent"/>`;
