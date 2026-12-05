@@ -598,21 +598,22 @@ function render(){
 
 /* ---------- BTC の4年サイクル（半減期を0日目・その日の値段を1倍にそろえて重ねる。ログ） ---------- */
 const CYCS=[{n:'2012〜',h:'2012-11-28',c:'var(--s4)'},{n:'2016〜',h:'2016-07-09',c:'var(--s1)'},{n:'2020〜',h:'2020-05-11',c:'var(--s2)'},{n:'2024〜',h:'2024-04-20',c:'var(--s3)'}];
-let CYD=null,CYC_ERR=null;
+let CYDS={},CYD=null,CYC_ERR=null,CYCOIN='BTC';
 const DAYMS=864e5,dIdx=s=>Math.round(Date.parse(s+'T00:00:00Z')/DAYMS);
 async function loadCyc(){
+ const coin=CYCOIN;CYD=CYDS[coin]||null;
  if(CYD&&Date.now()-CYD.at<10*60e3)return;
  try{
-  const r=await fetch('./btc_daily.json',{cache:'no-cache'});if(!r.ok)throw new Error('価格データを読めませんでした（'+r.status+'）');
+  const r=await fetch('./'+coin.toLowerCase()+'_daily.json',{cache:'no-cache'});if(!r.ok)throw new Error('価格データを読めませんでした（'+r.status+'）');
   const j=await r.json(),b=dIdx(j.t0),c=j.c.slice();
   // ファイルより新しい日は Hyperliquid の BTC 日足でつなぐ（今日はいまの値段）
-  try{const st=(b+c.length)*DAYMS,k=await api({type:'candleSnapshot',req:{coin:'BTC',interval:'1d',startTime:st,endTime:Date.now()}},{prio:0,w:20});
+  try{const st=(b+c.length)*DAYMS,k=await api({type:'candleSnapshot',req:{coin,interval:'1d',startTime:st,endTime:Date.now()}},{prio:0,w:20});
    for(const x of k||[]){const i=Math.round(x.t/DAYMS)-b;if(i>=c.length-1&&i<c.length+400){while(c.length<i)c.push(null);c[i]=num(x.c)}}}catch(e){CYC_ERR=e}
-  CYD={b,c,at:Date.now(),last:b+c.length-1};
+  CYD=CYDS[coin]={b,c,at:Date.now(),last:b+c.length-1,src:j.src};
  }catch(e){CYC_ERR=e}
 }
 function cycData(){
- return CYCS.map(cy=>{const i0=dIdx(cy.h)-CYD.b,p0=CYD.c[i0],pts=[];
+ return CYCS.filter(cy=>dIdx(cy.h)>=CYD.b).map(cy=>{const i0=dIdx(cy.h)-CYD.b,p0=CYD.c[i0],pts=[];
   for(let d=0;d<1461&&i0+d<CYD.c.length;d++){const p=CYD.c[i0+d];if(p)pts.push([d,p/p0,p])}
   // 天井：最初の1000日の最高値。底：天井から500日以内の最安値
   let pk=null,bt=null;for(const q of pts){if(q[0]<=1000&&(!pk||q[1]>pk[1]))pk=q}
@@ -621,13 +622,15 @@ function cycData(){
 }
 function renderCyc(){
  const v=$('#v-cyc');
- let h=`<h2>BTC の4年サイクル</h2><p class="note">半減期（約4年ごとに、新しく生まれる BTC が半分になる日）を0日目にそろえ、その日の値段を1倍として、4年ずつ重ねています。縦軸はログ（同じ幅＝同じ倍率）。</p>`;
+ const E=CYCOIN==='ETH';
+ let h=`<div class="tabs" style="margin-top:6px">${['BTC','ETH'].map(k=>`<button class="tab${CYCOIN===k?' on':''}" type="button" data-cy="${k}">${k}</button>`).join('')}</div>
+<h2>${CYCOIN} の4年サイクル</h2><p class="note">${E?'ETH には半減期がないので、BTC の半減期（2016/7/9・2020/5/11・2024/4/20）':'半減期（約4年ごとに、新しく生まれる BTC が半分になる日）'}を0日目にそろえ、その日の値段を1倍として、4年ずつ重ねています。縦軸はログ（同じ幅＝同じ倍率）。</p>`;
  if(!CYD){v.innerHTML=h+`<p class="ld">${CYC_ERR?esc(explain(CYC_ERR)):'読み込み中…'}</p>`;return}
  const S=cycData(),cur=S[S.length-1],dd=cur.L[0];
  h+=`<div class="lg">${S.map(s=>`<span><i style="background:${s.c}"></i>${s.n}（${s.h.replace(/-/g,'/')}）</span>`).join('')}<span><i style="background:var(--mu);height:8px;width:8px;border-radius:50%"></i>天井</span><span><i style="border:2px solid var(--mu);height:8px;width:8px;border-radius:50%;background:transparent;box-sizing:border-box"></i>底</span></div>
-<div class="fig" id="yfig" style="height:320px"><svg role="img" aria-label="BTC の4年サイクルの比較（ログ）"></svg><div class="tip" hidden></div></div>`;
+<div class="fig" id="yfig" style="height:320px"><svg role="img" aria-label="${CYCOIN} の4年サイクルの比較（ログ）"></svg><div class="tip" hidden></div></div>`;
  const past=S.slice(0,-1).map(s=>{const q=s.pts.find(p=>p[0]>=dd);return q?`${s.n} は ${fM(q[1])}`:''}).filter(Boolean).join('、');
- h+=`<p class="note"><b>いま</b>：2024〜のサイクルは <b>${fN(dd)}日目（${fN(dd/365,1)}年目）</b>で、半減期の <b>${fM(cur.L[1])}</b>（${fUsd(cur.L[2])}）。同じ日数のとき、${past}でした。</p>`;
+ h+=`<p class="note"><b>いま</b>：${CYCOIN} の 2024〜のサイクルは <b>${fN(dd)}日目（${fN(dd/365,1)}年目）</b>で、半減期の <b>${fM(cur.L[1])}</b>（${fUsd(cur.L[2])}）。同じ日数のとき、${past}でした。</p>`;
  const row=s=>{const pk=s.pk,bt=s.bt,end=s.pts.length>=1461?s.pts[1460]:null;
   return `<tr><td><i style="display:inline-block;width:12px;height:2px;vertical-align:middle;margin-right:6px;background:${s.c}"></i>${s.n}</td><td>${fUsd(s.p0)}</td>
 <td>${pk?`${fM(pk[1])}<br><small class="mu">${fN(pk[0])}日目 ${cdate(s,pk[0])}</small>`:'–'}</td>
@@ -635,7 +638,7 @@ function renderCyc(){
 <td>${pk&&bt?`<b class="dn">${fPct(bt[1]/pk[1]-1)}</b><br><small class="mu">${fN(bt[0]-pk[0])}日</small>`:'–'}</td>
 <td>${end?fM(end[1]):`<small class="mu">いま ${fM(s.L[1])}</small>`}</td></tr>`};
  h+=`<h3>サイクルごとのまとめ</h3><div class="scroll"><table><thead><tr><th>サイクル</th><th>半減期の値段</th><th>天井</th><th>底</th><th>天井→底</th><th>4年後</th></tr></thead><tbody>${S.map(row).join('')}</tbody></table></div>
-<p class="note">天井は半減期から1000日までの最高値、底は天井から500日以内の最安値（終値）。2024〜の底は、まだ途中の値です。<br>値段：〜2026/12/4 は Bitstamp の BTC/USD 日足の終値（UTC）、それより後は Hyperliquid の BTC 先物の日足（今日はいまの値段）。過去の形がこれからもくり返すとは限りません。</p>`;
+<p class="note">天井は半減期から1000日までの最高値、底は天井から500日以内の最安値（終値）。2024〜の底は、まだ途中の値です。<br>値段：〜2026/12/4 は ${esc(CYD.src||'')}、それより後は Hyperliquid の ${CYCOIN} 先物の日足（今日はいまの値段）。過去の形がこれからもくり返すとは限りません。</p>`;
  v.innerHTML=h;
  const box=$('#yfig');watchCyc(box,S);
 }
@@ -902,6 +905,7 @@ function fundHtml(U){
 /* ---------- 操作 ---------- */
 document.addEventListener('click',e=>{
  const b=e.target.closest('[data-a]');if(b){e.preventDefault();openDetail(b.dataset.a);return}
+ const cy=e.target.closest('[data-cy]');if(cy){CYCOIN=cy.dataset.cy;CYD=CYDS[CYCOIN]||null;renderCyc();loadCyc().then(()=>{if(TAB==='cyc')renderCyc()});return}
  const dm=e.target.closest('[data-dm]');if(dm){DSEL=dm.dataset.dm;renderDemo();return}
  const t=e.target.closest('.tab[data-v]');if(t){TAB=t.dataset.v;document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x===t));['list','port','demo','cyc','set'].forEach(k=>$('#v-'+k).hidden=k!==TAB);render();if(TAB==='demo')loadDemo().then(()=>{if(TAB==='demo')renderDemo()});if(TAB==='cyc')loadCyc().then(()=>{if(TAB==='cyc')renderCyc()});window.scrollTo(0,0);return}
  const id=e.target.id;
