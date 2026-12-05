@@ -614,7 +614,7 @@ function dstat(D){
 function renderDemo(){
  const v=$('#v-demo');
  const key=DEMO_T+':'+DSEL;if(v.dataset.k===key)return;v.dataset.k=key;
- let h=`<h2>平均ポートフォリオのデモトレード</h2><p class="note">上位10人の平均ポートフォリオ（一人ひとりを1倍にそろえて平均。建玉の大きい順に10銘柄。建玉がない人の分は現金）を、実際のお金を使わずに持ったことにして記録します。組み替えのたびに成り行き（テイカー）手数料 0.045% を払い、ファンディングも入れて計算します。<br>・毎日 0:00：日本時間 0:00 に組み替え。最大30回<br>・1時間ごと：毎時 0分に組み替え。12/6 0:00 から30日間（約720回）</p>`;
+ let h=`<h2>平均ポートフォリオのデモトレード</h2><p class="note">上位10人の平均ポートフォリオ（一人ひとりを1倍にそろえて平均。建玉の大きい順に10銘柄。建玉がない人の分は現金）を、実際のお金を使わずに持ったことにして記録します。組み替えのたびに成り行き（テイカー）手数料 0.045% を払い、ファンディングも入れて計算します。<br>・毎日 0:00：日本時間 0:00 に組み替え。最大30回<br>・1時間ごと：毎時 0分に組み替え。12/5 17:00 から30日間（約720回）</p>`;
  if(!DEMO_T){v.innerHTML=h+'<p class="ld">読み込み中…</p>';return}
  const st={d:dstat(DEMOS.d),h:dstat(DEMOS.h)};
  if(!st.d&&!st.h&&DEMO_ERR&&!DEMOS.d&&!DEMOS.h){v.innerHTML=h+`<p class="ld">${esc(explain(DEMO_ERR))}</p>`;return}
@@ -626,7 +626,7 @@ function renderDemo(){
  if(st.d||st.h){
   h+=`<div class="lg">${['d','h'].filter(k=>st[k]).map(k=>`<span><i style="background:${DM[k].c}"></i>${DM[k].n}（1倍）</span>`).join('')}</div>
 <div class="fig" id="cfig"><svg role="img" aria-label="毎日と1時間ごとの累計リターンの比較"></svg><div class="tip" hidden></div></div>`;
- }else h+='<p class="ld">まだ始まっていません。最初の組み立ては 12/6 0:00（日本時間）です。GitHubの混み具合で数分〜数十分遅れることがあります。</p>';
+ }else h+='<p class="ld">まだ始まっていません。最初の組み立ては、1時間ごとが 12/5 17:00、毎日が 12/6 0:00（日本時間）です。GitHubの混み具合で数分〜数十分遅れることがあります。</p>';
  // 詳細
  h+=`<div class="tabs" style="margin-top:14px">${['d','h'].map(k=>`<button class="tab${DSEL===k?' on':''}" type="button" data-dm="${k}">${DM[k].n}の詳細</button>`).join('')}</div>`;
  const x=st[DSEL],mc=DM[DSEL].c;
