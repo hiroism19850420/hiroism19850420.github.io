@@ -80,8 +80,11 @@ def main():
         now = now_ms()
         start = st.get('start') or now
         hook = R.argval('--on-hour')
-        if hook and cur and now // 3600000 != cur['t'] // 3600000:
-            os.system(hook)  # 例：1時間ごと・毎日のデモを GitHub で起動する（GitHub の時刻予定がよく抜けるため）
+        if hook and cur:
+            # 毎時0分をまたいだら h0、毎時7分をまたいだら h7 を渡す（例：7分に1時間ごと、17時に毎日のデモを GitHub で起動する）
+            tags = [f'h{m}' for m in (0, 7) if (now - m * MIN) // 3600000 != (cur['t'] - m * MIN) // 3600000]
+            if tags:
+                os.system(hook + ' ' + ' '.join(tags))
         last = bool(cur) and now >= start + DAYS * R.DAY
         notes = []
         # 選ぶ人（10分ごとに読み直す）

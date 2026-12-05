@@ -1,10 +1,10 @@
 # Hyperliquid 平均ポートフォリオのデモトレード（1時間ごと）
-# 毎時 0分に hyperliquid/demo/run.py --hourly を実行する。日本時間 12/6 0:00 から30日間。
+# 毎時 7分に hyperliquid/demo/run.py --hourly を実行する。日本時間 12/5 17:00 から30日間。
 # 結果は hl-demo-data ブランチの state_1h.json に保存する（main に毎時コミットしないため）。
 name: hyperliquid-demo-hourly
 on:
   schedule:
-    - cron: '0 * * * *'
+    - cron: '7 * * * *'
   workflow_dispatch:
     inputs:
       dry:
