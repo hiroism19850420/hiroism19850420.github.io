@@ -597,7 +597,7 @@ function render(){
 }
 
 /* ---------- BTC の4年サイクル（半減期を0日目・その日の値段を1倍にそろえて重ねる。ログ） ---------- */
-const CYCS=[{n:'2016〜',h:'2016-07-09',c:'var(--s1)'},{n:'2020〜',h:'2020-05-11',c:'var(--s2)'},{n:'2024〜',h:'2024-04-20',c:'var(--s3)'}];
+const CYCS=[{n:'2012〜',h:'2012-11-28',c:'var(--s4)'},{n:'2016〜',h:'2016-07-09',c:'var(--s1)'},{n:'2020〜',h:'2020-05-11',c:'var(--s2)'},{n:'2024〜',h:'2024-04-20',c:'var(--s3)'}];
 let CYD=null,CYC_ERR=null;
 const DAYMS=864e5,dIdx=s=>Math.round(Date.parse(s+'T00:00:00Z')/DAYMS);
 async function loadCyc(){
