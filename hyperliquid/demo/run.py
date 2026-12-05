@@ -28,7 +28,7 @@ STATE = os.path.join(HERE, 'state.json')
 DAY = 86400000
 # index.html の初期値と同じ
 CFG = dict(minAV=50000, maxTurn=100, minTurn=1, noTrade=10, allPos=True, minTrades=30, deepN=20, topN=10, maxCoins=10,
-           shortR=0.7, fundR=0.3, flowR=1, fee=0.00045, maxRebal=30, budget=1000)
+           shortR=0.7, fundR=0.3, flowR=1, fee=0.00045, maxRebal=30, budget=1000, cap=10000)
 KNOWN = {'0xb83de012dba672c76a7dbbbf3e459cb59d7d6e36': 'Abraxas Capital',
          '0x5b5d51203a0f9079f8aeb098a6523a13f298c060': 'Abraxas Capital'}
 STABLE = {'USDC', 'USDT0', 'USDT', 'USDH', 'USDE', 'USDHL'}
@@ -346,6 +346,35 @@ def value(prev, now, P, notes):
     return out
 
 
+def slip_cost(trades, cap):
+    """板（l2Book）をたどって、成り行きで売買したときの滑り（仲値からのずれ）を見積もる。
+    trades: {銘柄: 比率の変化（＋は買い）}、cap: 口座の大きさ（ドル）。戻り値: (口座に対する割合, 見積もれなかった銘柄)"""
+    tot, miss = 0.0, []
+    for c, dw in trades.items():
+        N = abs(dw) * cap
+        if N < 1:
+            continue
+        try:
+            lv = (api({'type': 'l2Book', 'coin': c}, w=2) or {}).get('levels') or [[], []]
+            bids, asks = lv[0], lv[1]
+            mid = (num(bids[0]['px']) + num(asks[0]['px'])) / 2
+        except Exception:
+            miss.append(c)
+            continue
+        rem, cost, gap = N, 0.0, 0.0
+        for L in (asks if dw > 0 else bids):
+            px = num(L['px'])
+            if px <= 0: continue
+            take = min(rem, num(L['sz']) * px)
+            gap = abs(px - mid) / px
+            cost += take * gap
+            rem -= take
+            if rem <= 1e-9: break
+        cost += rem * gap  # 板が足りないときは、見えている一番遠い値段で残りを売買したとする
+        tot += cost
+    return tot / cap, miss
+
+
 def turnover(old, new, nav_ratio):
     """比率の変化の合計（old は評価後の比率を、評価後の資産で割り直したもの）"""
     o = {c: v / nav_ratio for c, v in old.items()} if nav_ratio > 0 else {}
@@ -422,10 +451,21 @@ def main():
     tE = turnover(old_E, new_E, rec.get('gE', 1))
     fee1 = t1 * CFG['fee']
     feeE = tE * CFG['fee'] if navE > 0 else 0
+    # 滑り（$10,000 の口座で成り行き売買したとして板から見積もる。12/6 から計算）
+    g1r = rec.get('g1', 1)
+    trades = {c: new_w.get(c, 0) - (old_w.get(c, 0) / g1r if g1r > 0 else 0) for c in set(new_w) | set(old_w)}
+    nav1s = (runs[-1].get('nav1s', runs[-1]['nav1']) * g1r) if runs else 1.0
+    try:
+        slip1, miss = slip_cost(trades, CFG['cap'] * nav1s)
+        if miss: notes.append('滑りを見積もれない銘柄：' + ','.join(miss))
+    except Exception as e:
+        slip1 = 0.0
+        notes.append('滑りの見積もり失敗')
+    nav1s *= (1 - fee1 - slip1)
     nav1 *= (1 - fee1)
     navE *= (1 - feeE)
     if navE <= 0: new_E = {}
-    rec.update(nav1=nav1, navE=navE, fee1=fee1, feeE=feeE, G=G, lev=lev,
+    rec.update(nav1=nav1, navE=navE, fee1=fee1, feeE=feeE, slip1=slip1, nav1s=nav1s, G=G, lev=lev,
                w={c: round(x, 6) for c, x in sorted(new_w.items(), key=lambda kv: -abs(kv[1]))},
                E={c: round(x, 6) for c, x in new_E.items()},
                px={c: P[c] for c in new_w if c in P},
@@ -442,7 +482,7 @@ def main():
     st['cfg'] = CFG
     st['done'] = last
     st['updated'] = now
-    log(json.dumps({k: rec[k] for k in ('n', 'nav1', 'navE', 'G', 'lev', 'fee1', 'notes')}, ensure_ascii=False))
+    log(json.dumps({k: rec[k] for k in ('n', 'nav1', 'navE', 'G', 'lev', 'fee1', 'slip1', 'notes')}, ensure_ascii=False))
     log('top weights:', list(rec['w'].items())[:8])
     if dry:
         log('--dry: 保存しません'); return
