@@ -1,10 +1,10 @@
 # Hyperliquid 平均ポートフォリオのデモトレード
-# 毎日 日本時間 0:00（UTC 15:00）に hyperliquid/demo/run.py を実行し、結果を state.json に保存する。
+# 毎日 日本時間 17:00（UTC 8:00）に hyperliquid/demo/run.py を実行し、結果を state.json に保存する。
 # 30回組み替えたら、次の実行で最終評価して止まる（state.json の done が true になる）。
 name: hyperliquid-demo
 on:
   schedule:
-    - cron: '0 15 * * *'
+    - cron: '0 8 * * *'
   workflow_dispatch:
     inputs:
       dry:
