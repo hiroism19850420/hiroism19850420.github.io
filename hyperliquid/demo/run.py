@@ -16,7 +16,7 @@
 - 最初の組み立てを含めて組み替えは最大30回。31回目の実行で最終評価して終了
 
 使い方: python3 run.py [--dry]   （--dry は保存しない）
-      python3 run.py --hourly --state PATH   （1時間ごとのデモ。2026/12/6 0:00（日本時間）から30日間）
+      python3 run.py --hourly --state PATH   （1時間ごとのデモ。2026/12/5 17:00（日本時間）から30日間）
 標準ライブラリだけで動く。
 """
 import json, os, sys, time, math, urllib.request, urllib.error, datetime
@@ -353,7 +353,7 @@ def turnover(old, new, nav_ratio):
 
 
 # ---------- 実行 ----------
-HOURLY_START = int(datetime.datetime(2026, 12, 5, 15, 0, tzinfo=datetime.timezone.utc).timestamp() * 1000)  # 日本時間 12/6 0:00
+HOURLY_START = int(datetime.datetime(2026, 12, 5, 8, 0, tzinfo=datetime.timezone.utc).timestamp() * 1000)  # 日本時間 12/5 17:00
 HOURLY_DAYS = 30
 
 
