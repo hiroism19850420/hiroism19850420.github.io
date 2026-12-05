@@ -8,7 +8,7 @@
 - 記録：10分ごとに1行（runs）。最新の中身は最後の行に入れる。30日たったら終了
 - 1回の実行は最大 --minutes 分（GitHub Actions の1回の上限が6時間のため）。続きは次の実行が引き継ぐ
 
-使い方: python3 run_1m.py --state PATH [--minutes 330] [--people URL|PATH] [--on-save CMD] [--dry]
+使い方: python3 run_1m.py --state PATH [--minutes 330] [--people URL|PATH] [--on-save CMD] [--on-hour CMD] [--dry]
 標準ライブラリだけで動く。
 """
 import json, os, sys, time, urllib.request
@@ -79,6 +79,9 @@ def main():
             if w > 0: time.sleep(w)
         now = now_ms()
         start = st.get('start') or now
+        hook = R.argval('--on-hour')
+        if hook and cur and now // 3600000 != cur['t'] // 3600000:
+            os.system(hook)  # 例：1時間ごと・毎日のデモを GitHub で起動する（GitHub の時刻予定がよく抜けるため）
         last = bool(cur) and now >= start + DAYS * R.DAY
         notes = []
         # 選ぶ人（10分ごとに読み直す）
