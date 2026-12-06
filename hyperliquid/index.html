@@ -132,7 +132,7 @@ footer p{margin:4px 0}
       <button class="tab" type="button" data-v="port">平均ポートフォリオ</button>
       <button class="tab" type="button" data-v="demo">デモ</button>
       <button class="tab" type="button" data-v="cyc">サイクル</button>
-      <button class="tab" type="button" data-v="hype">HYPE</button>
+      <button class="tab" type="button" data-v="hype">価値</button>
       <button class="tab" type="button" data-v="set">設定</button>
     </nav>
   </div>
@@ -762,7 +762,9 @@ function hvRes(){
 }
 function renderHype(){
  const v=$('#v-hype');
- let h=`<h2>HYPE の価値（バフェット流）</h2><p class="note">Hyperliquid は、手数料のほとんどで HYPE を買い戻しています（アシスタンスファンド）。この買い戻しを「持ち主に返すお金」とみて、<b>価値 ＝ オーナー収益 ÷（金利 − 成長率）</b> で計算します。オーナー収益 ＝ 買い戻し − チームへの配布（トークンで払う給料はコスト）。</p>`;
+ let h=`<div class="tabs" style="margin-top:6px">${['HYPE','BNB'].map(k=>`<button class="tab${VCOIN===k?' on':''}" type="button" data-vc="${k}">${k}</button>`).join('')}</div>`;
+ if(VCOIN==='BNB')return renderBnb(v,h);
+ h+=`<h2>HYPE の価値（バフェット流）</h2><p class="note">Hyperliquid は、手数料のほとんどで HYPE を買い戻しています（アシスタンスファンド）。この買い戻しを「持ち主に返すお金」とみて、<b>価値 ＝ オーナー収益 ÷（金利 − 成長率）</b> で計算します。オーナー収益 ＝ 買い戻し − チームへの配布（トークンで払う給料はコスト）。</p>`;
  if(!HD){v.innerHTML=h+`<p class="ld">${HD_ERR?esc(explain(HD_ERR)):'読み込み中…'}</p>`;return}
  const H=HD,c=hvCalc(HV.r/100,HV.g/100,HV.team,HV.stake),W=H.win,wr=k=>W[k]?`<tr><td class="l wr">買い戻し（${k==='all'?'始まってから':'直近'+k+'日'}のペース）</td><td>${fUsd(W[k].usd/W[k].days*365)}/年<br><small class="mu">${fN(W[k].n/W[k].days*365/1e6,1)}M 枚/年</small></td></tr>`:'';
  h+=`<div id="hvin" style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:10px 0">
@@ -787,10 +789,56 @@ ${wr(7)}${wr(14)}${wr('all')}
 <p class="note">データ：Hyperliquid 公開API（tokenDetails・アシスタンスファンドの約定・チームのアドレスの送金・validatorSummaries）。${fT(H.at)} 時点。買い戻しのドル額は、期間の最初と今の値段の平均で計算した目安です。金利と成長率は前提なので、変えると結果は大きく変わります。投資の助言ではありません。</p>`;
  v.innerHTML=h;
 }
-function onHv(e){const t=e.target,k=t&&t.dataset&&t.dataset.hv;if(!k||!HD)return;
+function onHv(e){const t=e.target,k=t&&t.dataset&&t.dataset.hv;if(!k||!(VCOIN==='BNB'?BD:HD))return;
  HV[k]=t.type==='checkbox'?t.checked:t.tagName==='SELECT'?t.value:num(t.value);store.set('hv',HV);
- if(k==='win')renderHype();else{const r=$('#hvres');if(r)r.innerHTML=hvRes()}}
+ if(k==='win')renderHype();else{const r=$('#hvres');if(r)r.innerHTML=VCOIN==='BNB'?bnbRes():hvRes()}}
 $('#v-hype').addEventListener('input',onHv);$('#v-hype').addEventListener('change',onHv);
+/* ---------- BNB の価値（四半期のオートバーンを「買い戻し」とみなす） ---------- */
+// 公式発表の数字（BNB Chain ブログほか）。3か月ごとに1行足す。s は燃やしたあとの総枚数
+const BNBB=[
+ {n:34,d:'2026-01-15',b:1371803.77,s:136356224},
+ {n:35,d:'2026-04-15',b:1569307.34,s:134786916.53},
+ {n:36,d:'2026-07-15',b:1615827.80,s:133171089},
+ {n:37,d:'2026-10-19',b:1646196.44,s:131512085}];
+let VCOIN=store.get('vcoin','HYPE'),BD=null,BD_ERR=null;
+async function loadBnb(){
+ if(BD&&Date.now()-BD.at<60e3)return;
+ try{const m=await api({type:'allMids'},{prio:0,w:2});const px=num(m&&m.BNB);if(!px)throw new Error('BNB の値段を取れませんでした');BD={px,at:Date.now()};BD_ERR=null}catch(e){BD_ERR=e}
+}
+function bnbCalc(r,g){
+ const P=BD.px,sh=BNBB[BNBB.length-1].s,yrB=BNBB.slice(-4).reduce((a,x)=>a+x.b,0),rate=yrB/sh,oe=yrB*P,cap=sh*P,val=r>g?oe/(r-g):Infinity;
+ // 1億枚に届くと燃やすのが止まる：そこまでの分だけを数える（毎年同じ枚数を燃やすとして）
+ const n=Math.max(0,(sh-1e8)/yrB),fin=oe*(r>0?(1-Math.pow(1+r,-n))/r:n);
+ return {P,sh,yrB,rate,oe,cap,val,per:val/sh,gImp:r-oe/cap,yrs:cap/oe,n,fin,finPer:fin/sh};
+}
+function bnbRes(){
+ const r=HV.r/100,g=HV.g/100,c=bnbCalc(r,g);
+ const pv=x=>Number.isFinite(x)&&x>0?'$'+(x<100?x.toFixed(2):fN(x)):x===Infinity?'∞（成長率が金利以上）':'–';
+ const sc=[['きびしめ','成長なし・金利15%',bnbCalc(.15,0)],['ふつう','毎年5%成長・金利15%',bnbCalc(.15,.05)],['強気','成長8%・金利12%',bnbCalc(.12,.08)],['あなたの設定',`成長${fN(HV.g,1)}%・金利${fN(HV.r,1)}%`,c]];
+ return `<div class="sum"><div><small>燃やす量（年・今の値段で）</small><b>${fUsd(c.oe)}</b></div><div><small>1 BNB の価値</small><b class="${c.per>=c.P?'up':'dn'}">${pv(c.per)}</b></div><div><small>今の値段</small><b>$${fN(c.P,2)}</b></div></div>
+<p class="note">今の値段（${fUsd(c.cap)}）は、燃やす量の <b>${fN(c.yrs,1)}年分</b>です。今の値段が正しいとするには、燃やす量が <b>毎年 ${fPct(c.gImp,false)} ずつ、ずっと増え続ける</b> 必要があります（金利 ${fN(HV.r,1)}% のとき）。</p>
+<p class="note"><b>大事な点</b>：BNB は燃やす量が「枚数」で決まるので、ドルにすると値段に比例します。だからこの式の答えは、値段がいくらでも <b>いつも今の値段の ${fPct(c.per/c.P,false)}</b>（燃やす率 ${fPct(c.rate,false)} ÷（金利 − 成長率））になります。つまり、この式だけでは「安い・高い」を決められません。</p>
+<p class="note"><b>1億枚で止まる場合</b>：あと約 <b>${fN(c.n,1)}年</b>で目標の1億枚に届き、燃やすのが止まります。止まるまでの分だけを数えると、1 BNB の価値は <b>${pv(c.finPer)}</b>（今の値段の ${fPct(c.finPer/c.P,false)}）です。</p>
+<h3>シナリオ</h3><div class="scroll"><table><thead><tr><th class="l">シナリオ</th><th>燃やす量（年）</th><th>価値（総額）</th><th>1 BNB</th></tr></thead><tbody>${sc.map(([n,d,x])=>`<tr><td class="l wr"><b>${n}</b><br><small class="mu">${d}</small></td><td>${fUsd(x.oe)}</td><td>${Number.isFinite(x.val)?fUsd(x.val):'∞'}</td><td><b class="${x.per>=x.P?'up':'dn'}">${pv(x.per)}</b></td></tr>`).join('')}
+<tr><td class="l wr"><b>1億枚で止まる</b><br><small class="mu">あと約${fN(c.n,1)}年・金利${fN(HV.r,1)}%</small></td><td>${fUsd(c.oe)}</td><td>${fUsd(c.fin)}</td><td><b class="dn">${pv(c.finPer)}</b></td></tr>
+<tr><td class="l wr"><b>今の値段</b></td><td></td><td>${fUsd(c.cap)}</td><td><b>$${fN(c.P,2)}</b></td></tr></tbody></table></div>`;
+}
+function loadVal(){(VCOIN==='BNB'?loadBnb():loadHype()).then(()=>{if(TAB==='hype')renderHype()})}
+function renderBnb(v,h){
+ h+=`<h2>BNB の価値（バフェット流）</h2><p class="note">BNB は3か月ごとに「オートバーン」で BNB を燃やして（なくして）います。燃やすと1枚あたりの持ち分が増えるので、これを「買い戻し」とみて、<b>価値 ＝ 燃やす量（年）÷（金利 − 成長率）</b> で計算します。燃やす量は直近4回分の合計を、今の値段でドルにしています。</p>`;
+ if(!BD){v.innerHTML=h+`<p class="ld">${BD_ERR?esc(explain(BD_ERR)):'読み込み中…'}</p>`;return}
+ const c=bnbCalc(HV.r/100,HV.g/100);
+ h+=`<div id="hvin" style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:10px 0">
+<div class="fld"><label for="hv-r">金利（%）</label><small>リスクが高いほど大きく</small><input id="hv-r" data-hv="r" type="number" inputmode="decimal" step="0.5" min="0" value="${HV.r}"></div>
+<div class="fld"><label for="hv-g">成長率（%／年）</label><small>ずっと続く成長</small><input id="hv-g" data-hv="g" type="number" inputmode="decimal" step="0.5" value="${HV.g}"></div></div>
+<div id="hvres">${bnbRes()}</div>
+<h3>オートバーンの記録</h3><div class="scroll"><table><thead><tr><th>回</th><th>日付</th><th>燃やした枚数</th><th>燃やしたあとの総枚数</th></tr></thead><tbody>${BNBB.slice().reverse().map(x=>`<tr><td>${x.n}回目</td><td>${x.d.replace(/-/g,'/')}</td><td>${fN(x.b)}</td><td>${fN(x.s/1e6,2)}M</td></tr>`).join('')}
+<tr><td class="l wr" colspan="2"><b>直近4回の合計</b></td><td><b>${fN(c.yrB)}</b></td><td>総枚数の ${fPct(c.rate,false)}</td></tr></tbody></table></div>
+<h3>バフェットのほかのチェック</h3>
+<p class="note">○ 枚数が確実に減る：この1年で総枚数の約 ${fPct(c.rate,false)}。<br>○ BNB Chain の手数料の一部も、ブロックごとに燃えている（BEP-95。この計算には入れていない）。<br>× 燃やす量は利益ではなく、平均の値段とブロック数で決まる式で決まる（値段が下がると多く燃える）。HYPE のように利用者が払ったお金で買い戻しているわけではない。<br>× 1億枚に届くと止まる（あと約 ${fN(c.n,1)}年）。<br>× バイナンス1社に頼っている（規制などのリスク）。</p>
+<p class="note">データ：オートバーンの枚数と総枚数は BNB Chain の公式発表など（<a href="https://www.bnbchain.org/en/blog/35th-bnb-burn" target="_blank" rel="noopener">35回目</a>・<a href="https://www.bnbchain.org/en/blog/36th-bnb-burn" target="_blank" rel="noopener">36回目</a>）。34回目と36回目のあとの総枚数は、前後の発表から計算した値です。値段は Hyperliquid の BNB 先物（${fT(BD.at)}）。次のオートバーン（2027年1月ごろ）のあとに、表を1行足す必要があります。投資の助言ではありません。</p>`;
+ v.innerHTML=h;
+}
 /* ---------- デモトレード（GitHub Actions が state を更新：毎日 17:00・1時間ごと・1分ごと（ほか3つのやり方）） ---------- */
 const RAW='https://raw.githubusercontent.com/hiroism19850420/hiroism19850420.github.io/';
 const DSRC={d:[RAW+'main/hyperliquid/demo/state.json','./demo/state.json'],h:[RAW+'hl-demo-data/state_1h.json','./demo/state_1h.json'],m:[RAW+'hl-demo-1m/state_1m.json','./demo/state_1m.json']};
@@ -1021,11 +1069,12 @@ function fundHtml(U){
 /* ---------- 操作 ---------- */
 document.addEventListener('click',e=>{
  const b=e.target.closest('[data-a]');if(b){e.preventDefault();openDetail(b.dataset.a);return}
+ const vc=e.target.closest('[data-vc]');if(vc){VCOIN=vc.dataset.vc;store.set('vcoin',VCOIN);renderHype();loadVal();return}
  const mx=e.target.closest('[data-mix]');if(mx){const q=mx.dataset.mix,i=CYSEL.indexOf(q);if(i>=0)CYSEL.splice(i,1);else{if(CYSEL.length>=7)CYSEL.shift();const used=new Set(CYSEL.map(x=>CYCOL[x]));let c=0;while(used.has(c))c++;CYCOL[q]=c;CYSEL.push(q)}renderCyc();loadCyc().then(()=>{if(TAB==='cyc')renderCyc()});return}
  const sh=e.target.closest('[data-shape]');if(sh){CYSHAPE=sh.dataset.shape==='1';renderCyc();return}
  const cy=e.target.closest('[data-cy]');if(cy){CYCOIN=cy.dataset.cy;CYD=CYDS[CYCOIN]||null;renderCyc();loadCyc().then(()=>{if(TAB==='cyc')renderCyc()});return}
  const dm=e.target.closest('[data-dm]');if(dm){DSEL=dm.dataset.dm;renderDemo();return}
- const t=e.target.closest('.tab[data-v]');if(t){TAB=t.dataset.v;document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x===t));['list','port','demo','cyc','hype','set'].forEach(k=>$('#v-'+k).hidden=k!==TAB);render();if(TAB==='demo')loadDemo().then(()=>{if(TAB==='demo')renderDemo()});if(TAB==='cyc')loadCyc().then(()=>{if(TAB==='cyc')renderCyc()});if(TAB==='hype')loadHype().then(()=>{if(TAB==='hype')renderHype()});window.scrollTo(0,0);return}
+ const t=e.target.closest('.tab[data-v]');if(t){TAB=t.dataset.v;document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x===t));['list','port','demo','cyc','hype','set'].forEach(k=>$('#v-'+k).hidden=k!==TAB);render();if(TAB==='demo')loadDemo().then(()=>{if(TAB==='demo')renderDemo()});if(TAB==='cyc')loadCyc().then(()=>{if(TAB==='cyc')renderCyc()});if(TAB==='hype')loadVal();window.scrollTo(0,0);return}
  const id=e.target.id;
  if(id==='more'){SHOWN+=LIST_STEP;renderList()}
  else if(id==='reload')loadLB(true);
