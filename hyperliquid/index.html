@@ -845,6 +845,8 @@ let RK=null,RK_ERR=null,RKO=Object.assign({m:'US',q:7,sort:'mos',n:50,qs:'',fin:
 if(RKO.q===5||RKO.q===4)RKO.q=7; // チェックが5つだったころの設定
 // 金融の会社（米国は GICS の Financials、日本は33業種の銀行・証券・保険・その他金融）
 const FINSEC=new Set(['Financials','銀行業','証券、商品先物取引業','保険業','その他金融業']),rkOk=r=>RKO.fin!=='ex'||!FINSEC.has(r.sec);
+// 配当が続きそうな会社：配当性向（配当 ÷ ふつうの年のオーナー収益）80%以下、4年で減配なし、3年以上配当
+const rkDv=r=>r.dy>0&&r.po!=null&&r.po<=0.8&&!r.cut&&r.dvn>=3;
 RKO.n=50;
 const QN=['毎年プラス','もうける力（ROE 15%以上）','伸びている','借金が少ない','お金がかからない','直近で落ちていない','利益がお金になっている'];
 async function loadRank(){
@@ -857,6 +859,7 @@ function rkRows(){
  const k=RKO.qs.trim().toLowerCase();
  let a=RK.rows.filter(r=>k?(r.n.toLowerCase().includes(k)||r.s.toLowerCase().startsWith(k)):r.m===RKO.m&&rkOk(r)&&r.q.reduce((s,x)=>s+x,0)>=RKO.q);
  if(RKO.sort==='y')a=a.slice().sort((p,q)=>q.y-p.y);
+ if(RKO.sort==='dy'){if(!k)a=a.filter(rkDv);a=a.slice().sort((p,q)=>(q.dy||0)-(p.dy||0))}
  return a;
 }
 function rkTable(){
@@ -864,15 +867,16 @@ function rkTable(){
  // 探したときの順位は、その市場の全社の中での順位（安全余裕の順）
  if(!RK.ra){RK.ra=new Map();for(const m of ['US','JP'])RK.rows.filter(r=>r.m===m).forEach((r,i)=>RK.ra.set(r.s,i+1))}
  const dots=q=>q.map(x=>x?'<b class="up">●</b>':'<span class="mu">○</span>').join('');
- let h=`<p class="note">${RKO.qs?`「${esc(RKO.qs)}」で探した結果：${fN(a.length)}社（米国・日本の両方から）`:`${RKO.m==='US'?'S&P 500':'東証プライム'}${RKO.fin==='ex'?'（金融を除く）':''}のうち、チェック${RKO.q===7?'7つ全部':RKO.q+'つ以上'}に合う <b>${fN(a.length)}社</b>`}${RKO.qs?'':`（全体 ${fN(all.length)}社）`}</p>
-<div class="scroll"><table class="rkt"><thead><tr><th>#</th><th style="text-align:left">銘柄</th><th>安全余裕<br>利回り</th><th>1株の価値<br>株価</th><th>チェック</th></tr></thead><tbody>`;
+ let h=`<p class="note">${RKO.qs?`「${esc(RKO.qs)}」で探した結果：${fN(a.length)}社（米国・日本の両方から）`:`${RKO.m==='US'?'S&P 500':'東証プライム'}${RKO.fin==='ex'?'（金融を除く）':''}のうち、チェック${RKO.q===7?'7つ全部':RKO.q+'つ以上'}に合う${RKO.sort==='dy'?'、配当が続きそうな会社（配当性向80%以下・4年で減配なし）':''} <b>${fN(a.length)}社</b>`}${RKO.qs?'':`（全体 ${fN(all.length)}社）`}</p>
+<div class="scroll"><table class="rkt"><thead><tr><th>#</th><th style="text-align:left">銘柄</th><th>${RKO.sort==='dy'?'配当<br>安全余裕':'安全余裕<br>利回り'}</th><th>1株の価値<br>株価</th><th>チェック</th></tr></thead><tbody>`;
  sh.forEach((r,i)=>{const op=RKOPEN===r.s,no=RKO.qs?`<small class="mu">全体</small><br>${RK.ra.get(r.s)}`:i+1,pos=r.oe>0;
   h+=`<tr data-rk="${esc(r.s)}" style="cursor:pointer"><td>${no}</td><td class="l wr"><b>${esc(r.n)}</b><br><small class="mu">${esc(r.s.replace('.T',''))}・${esc(r.sec)}${r.cyc?'・景気で上下':''}</small></td>
-<td>${pos?`<b class="${r.mos>=1.5?'up':r.mos<1?'dn':''}">${r.mos.toFixed(2)}倍</b>`:'<span class="mu">–</span>'}<br><small class="mu">${fPct(r.y)}</small></td><td>${pos?rkPx(r.vps,r.m):'–'}<br><small class="mu">${rkPx(r.px,r.m)}</small></td><td style="font-size:9px;letter-spacing:-1px">${dots(r.q)}</td></tr>`;
+<td>${RKO.sort==='dy'?`<b class="up">${fPct(r.dy||0,false)}</b><br><small class="mu">${pos?r.mos.toFixed(2)+'倍':'–'}</small>`:`${pos?`<b class="${r.mos>=1.5?'up':r.mos<1?'dn':''}">${r.mos.toFixed(2)}倍</b>`:'<span class="mu">–</span>'}<br><small class="mu">${fPct(r.y)}</small>`}</td><td>${pos?rkPx(r.vps,r.m):'–'}<br><small class="mu">${rkPx(r.px,r.m)}</small></td><td style="font-size:9px;letter-spacing:-1px">${dots(r.q)}</td></tr>`;
   if(op){const cu=r.m==='JP'?'円':'ドル',u=r.m==='JP'?1e8:1e6,un=r.m==='JP'?'億円':'百万ドル';
    h+=`<tr><td colspan="5" class="l wr"><div class="note" style="margin:4px 0">
 <b>オーナー収益</b>（直近${r.oey.length}年、${un}）：${r.oey.map(x=>fN(x/u,r.m==='JP'?0:0)).join(' → ')}　ふつうの年 <b>${fN(r.oe/u)}${un}</b><br>
 ${r.adj?`一時的な利益として取りのぞいた分（税引き後、${un}）：${r.adj.map(x=>fN(x/u)).join(' → ')}<br>`:''}
+配当利回り ${fPct(r.dy||0,false)}・配当性向 ${r.po==null?'–':fPct(r.po,false)}・4年で減配 ${r.cut?'<b class="dn">あり</b>':'なし'}<br>
 時価総額 ${rkCap(r.cap,r.m)}・ROE ${r.roe==null?'–':fPct(r.roe,false)}・売上の伸び 年${fPct(r.rg)}・決算 ${esc(r.yrs)}<br>
 直近12か月のふだんの純利益は、いちばん良かった年の ${r.ttm!=null&&r.best>0?fPct(r.ttm/r.best,false):'–'}・営業キャッシュフロー ÷ ふだんの純利益（4年） ${r.conv==null?'–':fPct(r.conv,false)}<br>
 ${r.cyc?`<b>景気で上下しやすい会社</b>（${r.cyc===1?'業種':'利益のぶれが大きい'}）：成長率は2%まで、ふつうの年は4年の平均までにしています<br>`:''}金利 ${fPct(r.r,false)}${RK.rf?`（${r.m==='US'?'米国':'日本'}10年国債 ${fN(RK.rf[r.m]*100,2)}% ＋ 3% ＋ 落ちたチェック ${7-r.q.reduce((s,x)=>s+x,0)}つ×1%）`:''} − 成長率 ${fPct(r.g,false)} で、価値 ＝ ${rkCap(r.oe/(r.r-r.g),r.m)}<br>
@@ -889,7 +893,7 @@ function renderRank(v,h){
  h+=`<div class="tabs">${bt('m','US','米国株（S&P 500）')}${bt('m','JP','日本株（プライム）')}</div>
 <div class="tabs">${bt('q',7,'チェック7つ全部')}${bt('q',6,'6つ以上')}${bt('q',0,'すべて')}</div>
 <div class="tabs">${bt('fin','all','すべての業種')}${bt('fin','ex','金融を除く')}</div>
-<div class="tabs">${bt('sort','mos','安全余裕の順')}${bt('sort','y','利回りの順')}</div>
+<div class="tabs">${bt('sort','mos','安全余裕の順')}${bt('sort','y','利回りの順')}${bt('sort','dy','配当の順')}</div>
 <div class="fld" style="margin:4px 0 8px"><label for="rk-q">銘柄名・コードで探す</label><input id="rk-q" type="text" value="${esc(RKO.qs)}" placeholder="例：コカ・コーラ、KO、7203" autocomplete="off" spellcheck="false"></div>
 <div id="rkres">${rkTable()}</div>
 <h3>計算のしかた</h3>
@@ -897,7 +901,8 @@ function renderRank(v,h){
 <b>チェック7つ</b>：①オーナー収益が毎年プラス ②ROE（純利益÷株主資本）が平均15%以上 ③売上が増えていて、オーナー収益も最初の年以上 ④（借金−現金）がオーナー収益の3年分以下 ⑤設備投資が（純利益＋減価償却）の半分以下 ⑥直近12か月のふだんの純利益が、いちばん良かった年の8割以上 ⑦4年間の営業キャッシュフローの合計が、ふだんの純利益の合計の8割以上。<br>
 <b>金利</b> ＝ 10年国債の利回り（米国株は米国債 ${RK.rf?fN(RK.rf.US*100,2)+'%':'–'}、日本株は日本国債 ${RK.rf?fN(RK.rf.JP*100,2)+'%':'–'}）＋ 3% ＋ 落ちたチェック1つにつき1%。国債は「安全にもらえる利回り」で、株はそれより危ないので上乗せします（金利が上がると、価値は下がります）。<b>成長率</b> ＝ 売上の年平均の伸び（0〜4%、かつ 国債の利回り − 0.5% 以下におさえる）。<b>価値</b> ＝ オーナー収益 ÷（金利 − 成長率）。<br>
 <b>景気で上下しやすい会社</b>（機械・電気機器・化学・不動産・米国の Industrials など景気で売上が変わる業種か、4年のオーナー収益で いちばん少ない年が いちばん多い年の半分未満の会社）は、成長率を 0〜2% におさえ、ふつうの年のオーナー収益を 4年の平均（真ん中の値より小さいとき）にします。データは4年分なので、不景気の年が入っていないことがあるためです（例：ミマキエンジニアリングは 2020・21年に赤字）。<br>
-<b>利回り</b> ＝ オーナー収益 ÷ 時価総額（何%が毎年もどってくるか）。</p>
+<b>利回り</b> ＝ オーナー収益 ÷ 時価総額（何%が毎年もどってくるか）。<br>
+<b>配当の順</b>：配当利回り（直近の年に払った配当の合計 ÷ 時価総額）の高い順。配当が続きそうな会社だけを出します：<b>配当性向</b>（配当 ÷ ふつうの年のオーナー収益）が80%以下で、4年の間に配当が前の年の9割未満に減った年がない会社。今期の予想配当ではなく、払った実績なので、増配した会社は実際より少し低く出ます。</p>
 <p class="note">注意：機械的な計算です。銀行・保険などは減価償却や設備投資の考え方がちがうので、数字が高く出やすいです（「金融を除く」で外せます。外すのは、米国は Financials、日本は銀行・証券・保険・その他金融の会社）。上位の会社ほど「何か理由があって安い」ことが多いので、必ず中身（一時的な利益、業績の悪化、業界の変化）を確かめてください。データ：Yahoo Finance（${esc(RK.at)} に取得、${fN(RK.ok)}社）。銘柄一覧：S&P 500 の構成銘柄・JPX の上場銘柄一覧。楽天証券で実際に買えるかは、楽天証券のサイトで確かめてください。投資の助言ではありません。</p>`;
  v.innerHTML=h;
 }
