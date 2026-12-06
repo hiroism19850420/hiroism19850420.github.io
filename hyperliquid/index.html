@@ -127,11 +127,12 @@ footer p{margin:4px 0}
     <div id="st">準備中…</div>
     <div class="pg" id="pg"><i></i></div>
     <div id="net"></div>
-    <nav class="tabs">
+    <nav class="tabs wrap">
       <button class="tab on" type="button" data-v="list">一覧</button>
       <button class="tab" type="button" data-v="port">平均ポートフォリオ</button>
       <button class="tab" type="button" data-v="demo">デモ</button>
       <button class="tab" type="button" data-v="cyc">サイクル</button>
+      <button class="tab" type="button" data-v="hype">HYPE</button>
       <button class="tab" type="button" data-v="set">設定</button>
     </nav>
   </div>
@@ -143,6 +144,7 @@ footer p{margin:4px 0}
   <section id="v-port" hidden></section>
   <section id="v-demo" hidden></section>
   <section id="v-cyc" hidden></section>
+  <section id="v-hype" hidden></section>
   <section id="v-set" hidden></section>
   <footer>
     <p>過去の成績は将来を保証しません。</p>
@@ -594,7 +596,7 @@ function onSet(e){
  store.set('set',S);clearTimeout(setT);setT=setTimeout(()=>{analyze();render();deepScan()},500);
 }
 function render(){
- if(TAB==='list')renderList();else if(TAB==='port')renderPort();else if(TAB==='demo')renderDemo();else if(TAB==='cyc')renderCyc();else renderSet();
+ if(TAB==='list')renderList();else if(TAB==='port')renderPort();else if(TAB==='demo')renderDemo();else if(TAB==='cyc')renderCyc();else if(TAB==='hype')renderHype();else renderSet();
 }
 
 /* ---------- 4年サイクル（BTC の半減期を0日目・その日の値段を1倍にそろえて重ねる。ログ） ---------- */
@@ -717,6 +719,78 @@ function drawCyc(box,S,shape){
  hit.addEventListener('pointermove',show);hit.addEventListener('pointerdown',show);
  hit.addEventListener('pointerleave',()=>{tip.hidden=true;ch.style.display='none'});
 }
+/* ---------- HYPE の価値（バフェット流：価値 ＝ オーナー収益 ÷（金利 − 成長率）） ---------- */
+const HYPE_ID='0x0d01dc56dcaaca66ad901c959b4011ec',AF_ADDR='0xfefefefefefefefefefefefefefefefefefefefe',TEAM_ADDR='0x43e9abea1910387c4292bca4b94de81462f8a251',HYPE_T0=Date.parse('2024-11-29T00:00:00Z');
+let HV=Object.assign({r:15,g:5,win:'14',team:true,stake:false},store.get('hv',{})),HD=null,HD_ERR=null;
+async function loadHype(){
+ if(HD&&Date.now()-HD.at<10*60e3)return;
+ try{
+  const now=Date.now(),D=864e5;
+  const [td,af,led,vs]=await Promise.all([
+   api({type:'tokenDetails',tokenId:HYPE_ID},{prio:0,w:20}),
+   api({type:'spotClearinghouseState',user:AF_ADDR},{prio:0,w:2}),
+   api({type:'userNonFundingLedgerUpdates',user:TEAM_ADDR,startTime:now-365*D},{prio:0,w:20}),
+   api({type:'validatorSummaries'},{prio:0,w:20})]);
+  const px=num(td.markPx||td.midPx),circ=num(td.circulatingSupply),nc=Object.fromEntries((td.nonCirculatingUserBalances||[]).map(([a,b])=>[String(a).toLowerCase(),num(b)]));
+  const afH=(af&&af.balances||[]).find(b=>b.coin==='HYPE')||{},afBal=num(afH.total)||nc[AF_ADDR]||0,spent=num(afH.entryNtl),team=nc[TEAM_ADDR]||0;
+  // 7日前・14日前のアシスタンスファンドの HYPE 残高（その時間の約定の startPosition）→ その間に買い戻した量
+  const win={all:{n:afBal,usd:spent,days:(now-HYPE_T0)/D}};
+  for(const d of [7,14]){const f=await api({type:'userFillsByTime',user:AF_ADDR,startTime:now-d*D,endTime:now-d*D+6*3600e3,aggregateByTime:true},{prio:0,w:20,per:20});
+   if(f&&f.length){const n=afBal-num(f[0].startPosition);win[d]={n,usd:n*(num(f[0].px)+px)/2,days:(now-f[0].time)/D}}}
+  // チームへの配布：この1年にチームのアドレスから送られた HYPE
+  let tOut=0;for(const x of led||[]){const d=x.delta||{};if(d.type==='spotTransfer'&&d.token==='HYPE'&&String(d.destination||'').toLowerCase()!==TEAM_ADDR)tOut+=num(d.amount)}
+  // ステーキング：全体の量と、量で重みをつけた年利
+  let st=0,sa=0;for(const v of vs||[]){const s=num(v.stake)/1e8,a=num((((v.stats||[])[0]||[])[1]||{}).predictedApr);st+=s;sa+=s*a}
+  HD={px,circ,afBal,team,spent,win,tOut,stake:st,apr:st?sa/st:0,fut:num(td.futureEmissions),at:now};HD_ERR=null;
+ }catch(e){HD_ERR=e}
+}
+function hvCalc(r,g,useTeam,useStake){
+ const H=HD,w=H.win[HV.win]||H.win[14]||H.win.all,bb=w.usd/w.days*365,bbN=w.n/w.days*365;
+ const teamUsd=H.tOut*H.px,stkN=H.stake*H.apr,stkUsd=stkN*H.px;
+ const oe=bb-(useTeam?teamUsd:0)-(useStake?stkUsd:0),sh=H.circ+H.team,cap=sh*H.px,val=r>g?oe/(r-g):Infinity;
+ return {bb,bbN,teamUsd,stkN,stkUsd,oe,sh,cap,val,per:val/sh,gImp:r-oe/cap,yrs:cap/oe};
+}
+function hvRes(){
+ const H=HD,r=HV.r/100,g=HV.g/100,c=hvCalc(r,g,HV.team,HV.stake);
+ const sc=[['きびしめ','成長なし・金利15%',hvCalc(.15,0,HV.team,HV.stake)],['ふつう','毎年5%成長・金利15%',hvCalc(.15,.05,HV.team,HV.stake)],['強気','チーム費用なし・成長8%・金利12%',hvCalc(.12,.08,false,false)],['あなたの設定',`成長${fN(HV.g,1)}%・金利${fN(HV.r,1)}%`,c]];
+ const net=c.bbN-H.tOut-c.stkN;
+ const pv=x=>Number.isFinite(x)&&x>0?'$'+(x<100?x.toFixed(2):fN(x)):x===Infinity?'∞（成長率が金利以上）':'–';
+ return `<div class="sum"><div><small>オーナー収益（年）</small><b>${fUsd(c.oe)}</b></div><div><small>1 HYPE の価値</small><b class="${c.per>=H.px?'up':'dn'}">${pv(c.per)}</b></div><div><small>今の値段</small><b>$${fN(H.px,2)}</b></div></div>
+<p class="note">${c.oe>0?`今の値段（${fUsd(c.cap)}）は、オーナー収益の <b>${fN(c.yrs,1)}年分</b>です。今の値段が正しいとするには、オーナー収益が <b>毎年 ${fPct(c.gImp,false)} ずつ、ずっと伸び続ける</b> 必要があります（金利 ${fN(HV.r,1)}% のとき）。`:'オーナー収益がマイナスなので、この式では価値を出せません。'}</p>
+<p class="note">1年に減る HYPE：買い戻し ${fN(c.bbN/1e6,1)}M − チームへの配布 ${fN(H.tOut/1e6,1)}M − ステーキング報酬 ${fN(c.stkN/1e6,1)}M ＝ <b class="${net>0?'up':'dn'}">${fN(Math.abs(net)/1e6,1)}M 枚${net>0?'減る':'増える'}</b></p>
+<h3>シナリオ</h3><div class="scroll"><table><thead><tr><th class="l">シナリオ</th><th>オーナー収益</th><th>価値（総額）</th><th>1 HYPE</th></tr></thead><tbody>${sc.map(([n,d,x])=>`<tr><td class="l wr"><b>${n}</b><br><small class="mu">${d}</small></td><td>${fUsd(x.oe)}</td><td>${Number.isFinite(x.val)?fUsd(x.val):'∞'}</td><td><b class="${x.per>=H.px?'up':'dn'}">${pv(x.per)}</b></td></tr>`).join('')}<tr><td class="l wr"><b>今の値段</b></td><td></td><td>${fUsd(c.cap)}</td><td><b>$${fN(H.px,2)}</b></td></tr></tbody></table></div>`;
+}
+function renderHype(){
+ const v=$('#v-hype');
+ let h=`<h2>HYPE の価値（バフェット流）</h2><p class="note">Hyperliquid は、手数料のほとんどで HYPE を買い戻しています（アシスタンスファンド）。この買い戻しを「持ち主に返すお金」とみて、<b>価値 ＝ オーナー収益 ÷（金利 − 成長率）</b> で計算します。オーナー収益 ＝ 買い戻し − チームへの配布（トークンで払う給料はコスト）。</p>`;
+ if(!HD){v.innerHTML=h+`<p class="ld">${HD_ERR?esc(explain(HD_ERR)):'読み込み中…'}</p>`;return}
+ const H=HD,c=hvCalc(HV.r/100,HV.g/100,HV.team,HV.stake),W=H.win,wr=k=>W[k]?`<tr><td class="l wr">買い戻し（${k==='all'?'始まってから':'直近'+k+'日'}のペース）</td><td>${fUsd(W[k].usd/W[k].days*365)}/年<br><small class="mu">${fN(W[k].n/W[k].days*365/1e6,1)}M 枚/年</small></td></tr>`:'';
+ h+=`<div id="hvin" style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:10px 0">
+<div class="fld"><label for="hv-r">金利（%）</label><small>リスクが高いほど大きく</small><input id="hv-r" data-hv="r" type="number" inputmode="decimal" step="0.5" min="0" value="${HV.r}"></div>
+<div class="fld"><label for="hv-g">成長率（%／年）</label><small>ずっと続く成長</small><input id="hv-g" data-hv="g" type="number" inputmode="decimal" step="0.5" value="${HV.g}"></div>
+<div class="fld" style="grid-column:1/-1"><label for="hv-w">買い戻しのペース</label><select id="hv-w" data-hv="win" style="width:100%;margin-top:6px;font-size:16px;padding:8px 10px;border-radius:8px;border:1px solid var(--ln);background:var(--bg);color:var(--ink)">${[['7','直近7日'],['14','直近14日'],['all','始まってから（2024/11〜）']].map(([k,l])=>`<option value="${k}"${HV.win===k?' selected':''}>${l}</option>`).join('')}</select></div>
+<div class="fld" style="grid-column:1/-1"><label><input type="checkbox" data-hv="team" ${HV.team?'checked':''}>チームへの配布をコストにする</label><label style="margin-top:6px"><input type="checkbox" data-hv="stake" ${HV.stake?'checked':''}>ステーキング報酬もコストにする</label><small>ステーキング報酬は、ステークした人には収入、しない人には持ち分が薄まるもの</small></div></div>
+<div id="hvres">${hvRes()}</div>
+<h3>使ったデータ</h3><div class="scroll"><table><tbody>
+<tr><td class="l wr">HYPE の値段</td><td>$${fN(H.px,2)}</td></tr>
+<tr><td class="l wr">流通している枚数</td><td>${fN(H.circ/1e6,1)}M 枚<br><small class="mu">時価総額 ${fUsd(H.circ*H.px)}</small></td></tr>
+<tr><td class="l wr">チームの未配布分</td><td>${fN(H.team/1e6,1)}M 枚</td></tr>
+<tr><td class="l wr">1枚あたりの計算に使う枚数（流通＋チーム）</td><td>${fN(c.sh/1e6,1)}M 枚<br><small class="mu">${fUsd(c.cap)}</small></td></tr>
+${wr(7)}${wr(14)}${wr('all')}
+<tr><td class="l wr">アシスタンスファンドが持つ HYPE</td><td>${fN(H.afBal/1e6,2)}M 枚<br><small class="mu">これまでに ${fUsd(H.spent)} 分</small></td></tr>
+<tr><td class="l wr">チームへの配布（この1年）</td><td>${fN(H.tOut/1e6,1)}M 枚<br><small class="mu">今の値段で ${fUsd(c.teamUsd)}</small></td></tr>
+<tr><td class="l wr">ステーキング</td><td>${fN(H.stake/1e6,0)}M 枚 × 年${fPct(H.apr,false)}<br><small class="mu">新しく出る ${fN(c.stkN/1e6,1)}M 枚/年</small></td></tr>
+<tr><td class="l wr">将来の発行枠（コミュニティ用）</td><td>${fN(H.fut/1e6,0)}M 枚<br><small class="mu">計算の枚数には入れていない</small></td></tr>
+</tbody></table></div>
+<h3>バフェットのほかのチェック</h3>
+<p class="note">○ 堀（強み）：いちばん厚い板があり、それがさらにトレーダーを集める。<br>○ お金は本物：買い戻しは自動で動き、チェーン上で確認できる。<br>× 予想しにくい：手数料は仮想通貨の取引量で大きく増えたり減ったりし、ライバルも強い。<br>× 薄まるリスク：チームの未配布分が ${fN(H.team/1e6,0)}M 枚残っている。</p>
+<p class="note">データ：Hyperliquid 公開API（tokenDetails・アシスタンスファンドの約定・チームのアドレスの送金・validatorSummaries）。${fT(H.at)} 時点。買い戻しのドル額は、期間の最初と今の値段の平均で計算した目安です。金利と成長率は前提なので、変えると結果は大きく変わります。投資の助言ではありません。</p>`;
+ v.innerHTML=h;
+}
+function onHv(e){const t=e.target,k=t&&t.dataset&&t.dataset.hv;if(!k||!HD)return;
+ HV[k]=t.type==='checkbox'?t.checked:t.tagName==='SELECT'?t.value:num(t.value);store.set('hv',HV);
+ if(k==='win')renderHype();else{const r=$('#hvres');if(r)r.innerHTML=hvRes()}}
+$('#v-hype').addEventListener('input',onHv);$('#v-hype').addEventListener('change',onHv);
 /* ---------- デモトレード（GitHub Actions が state を更新：毎日 17:00・1時間ごと・1分ごと（ほか3つのやり方）） ---------- */
 const RAW='https://raw.githubusercontent.com/hiroism19850420/hiroism19850420.github.io/';
 const DSRC={d:[RAW+'main/hyperliquid/demo/state.json','./demo/state.json'],h:[RAW+'hl-demo-data/state_1h.json','./demo/state_1h.json'],m:[RAW+'hl-demo-1m/state_1m.json','./demo/state_1m.json']};
@@ -951,7 +1025,7 @@ document.addEventListener('click',e=>{
  const sh=e.target.closest('[data-shape]');if(sh){CYSHAPE=sh.dataset.shape==='1';renderCyc();return}
  const cy=e.target.closest('[data-cy]');if(cy){CYCOIN=cy.dataset.cy;CYD=CYDS[CYCOIN]||null;renderCyc();loadCyc().then(()=>{if(TAB==='cyc')renderCyc()});return}
  const dm=e.target.closest('[data-dm]');if(dm){DSEL=dm.dataset.dm;renderDemo();return}
- const t=e.target.closest('.tab[data-v]');if(t){TAB=t.dataset.v;document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x===t));['list','port','demo','cyc','set'].forEach(k=>$('#v-'+k).hidden=k!==TAB);render();if(TAB==='demo')loadDemo().then(()=>{if(TAB==='demo')renderDemo()});if(TAB==='cyc')loadCyc().then(()=>{if(TAB==='cyc')renderCyc()});window.scrollTo(0,0);return}
+ const t=e.target.closest('.tab[data-v]');if(t){TAB=t.dataset.v;document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x===t));['list','port','demo','cyc','hype','set'].forEach(k=>$('#v-'+k).hidden=k!==TAB);render();if(TAB==='demo')loadDemo().then(()=>{if(TAB==='demo')renderDemo()});if(TAB==='cyc')loadCyc().then(()=>{if(TAB==='cyc')renderCyc()});if(TAB==='hype')loadHype().then(()=>{if(TAB==='hype')renderHype()});window.scrollTo(0,0);return}
  const id=e.target.id;
  if(id==='more'){SHOWN+=LIST_STEP;renderList()}
  else if(id==='reload')loadLB(true);
