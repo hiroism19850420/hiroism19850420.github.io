@@ -1135,6 +1135,26 @@ function fundHtml(U){
 <p class="note">APIが返す直近2000件まで（1時間ごと×銘柄ごとの記録なので、銘柄が多い人は数日分）。通算は「現在のポジション」の各銘柄にもあります。</p>`;
 }
 
+/* ---------- 画面ごとのURL（#cycle・#dividend など。ブックマークできる） ---------- */
+const RT={list:['list'],portfolio:['port'],demo:['demo'],settings:['set'],
+ cycle:['cyc','BTC'],'cycle-eth':['cyc','ETH'],'cycle-sp500':['cyc','SPX'],'cycle-dow':['cyc','DJI'],'cycle-nasdaq':['cyc','NASDAQ'],'cycle-gold':['cyc','GOLD'],'cycle-mix':['cyc','MIX'],
+ hype:['hype','HYPE'],bnb:['hype','BNB'],rank:['hype','RANK'],'rank-us':['hype','RANK','US'],'rank-jp':['hype','RANK','JP'],dividend:['hype','RANK','JP','dy']};
+function curRoute(){
+ if(TAB==='cyc')return Object.keys(RT).find(n=>RT[n][0]==='cyc'&&RT[n][1]===CYCOIN)||'cycle';
+ if(TAB==='hype'){if(VCOIN==='BNB')return 'bnb';if(VCOIN!=='RANK')return 'hype';if(RKO.m==='JP'&&RKO.sort==='dy')return 'dividend';return RKO.m==='JP'?'rank-jp':'rank-us'}
+ return {list:'list',port:'portfolio',demo:'demo',set:'settings'}[TAB]||'list';
+}
+function setRoute(){if(CUR)return;const h='#'+curRoute();if(location.hash!==h){try{history.replaceState(null,'',location.pathname+location.search+h)}catch(e){}}}
+function goRoute(n){
+ const r=RT[n];if(!r)return false;
+ if(r[0]==='cyc'){CYCOIN=r[1];CYD=CYDS[CYCOIN]||null}
+ if(r[0]==='hype'){VCOIN=r[1];store.set('vcoin',VCOIN);
+  if(r[2]){RKO.m=r[2];RKO.qs='';RKO.n=50;RKOPEN=null;RKO.sort=r[3]||(RKO.sort==='dy'?'mos':RKO.sort);store.set('rk',{...RKO,qs:''})}}
+ const t=document.querySelector('.tab[data-v="'+r[0]+'"]');if(t)t.click();
+ return true;
+}
+document.addEventListener('click',()=>setTimeout(setRoute,0));
+window.addEventListener('hashchange',()=>{const h=location.hash.slice(1).toLowerCase();if(RT[h]&&h!==curRoute())goRoute(h)});
 /* ---------- 操作 ---------- */
 document.addEventListener('click',e=>{
  const b=e.target.closest('[data-a]');if(b){e.preventDefault();openDetail(b.dataset.a);return}
@@ -1161,6 +1181,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)hiddenAt=Da
 setNet();
 const h0=location.hash.slice(1).toLowerCase();
 if(isAddr(h0)){try{history.replaceState(null,'',location.pathname+location.search);history.pushState({d:h0},'','#'+h0)}catch(e){}openDetail(h0,false)}
+else if(RT[h0])goRoute(h0);
 loadLB(false);
 }
 </script>
